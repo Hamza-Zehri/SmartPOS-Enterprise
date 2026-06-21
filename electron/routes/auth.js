@@ -5,7 +5,7 @@ const { generateToken, authMiddleware, auditLog } = require('../middleware/auth'
 
 const router = express.Router();
 
-// Login
+// Login (username + password)
 router.post('/login', (req, res) => {
   const { username, password } = req.body;
   if (!username || !password) return res.status(400).json({ success: false, error: 'Username and password required' });
@@ -37,13 +37,45 @@ router.post('/login', (req, res) => {
 
   // Reset failed attempts on success
   db.prepare(`UPDATE users SET failed_attempts=0, locked_until=NULL, last_login=datetime('now') WHERE id=?`).run(user.id);
-  
   const token = generateToken(user);
   auditLog(db, user.id, 'LOGIN', 'user', user.id, `User ${user.username} logged in`);
-
   res.json({ success: true, data: {
     token,
     user: { id: user.id, name: user.name, username: user.username, role: user.role_name, roleDisplay: user.role_display, permissions: JSON.parse(user.permissions || '[]') }
+  }});
+});
+
+// Password-only login — matches password against ALL active users, no username needed
+router.post('/login-password', (req, res) => {
+  const { password } = req.body;
+  if (!password) return res.status(400).json({ success: false, error: 'Password is required' });
+
+  const db = getDB();
+  const users = db.prepare(`
+    SELECT u.*, r.name as role_name, r.permissions, r.display_name as role_display
+    FROM users u JOIN roles r ON u.role_id = r.id
+    WHERE u.is_active = 1 AND u.deleted_at IS NULL
+    ORDER BY u.id ASC
+  `).all();
+
+  let matchedUser = null;
+  for (const u of users) {
+    // Skip locked accounts
+    if (u.locked_until && new Date(u.locked_until) > new Date()) continue;
+    if (bcrypt.compareSync(password, u.password_hash)) { matchedUser = u; break; }
+  }
+
+  if (!matchedUser) {
+    return res.status(401).json({ success: false, error: 'Incorrect password. Please try again.' });
+  }
+
+  db.prepare(`UPDATE users SET failed_attempts=0, locked_until=NULL, last_login=datetime('now') WHERE id=?`).run(matchedUser.id);
+  const token = generateToken(matchedUser);
+  auditLog(db, matchedUser.id, 'LOGIN_PASSWORD', 'user', matchedUser.id, `User ${matchedUser.username} logged in via password-only`);
+
+  res.json({ success: true, data: {
+    token,
+    user: { id: matchedUser.id, name: matchedUser.name, username: matchedUser.username, role: matchedUser.role_name, roleDisplay: matchedUser.role_display, permissions: JSON.parse(matchedUser.permissions || '[]') }
   }});
 });
 

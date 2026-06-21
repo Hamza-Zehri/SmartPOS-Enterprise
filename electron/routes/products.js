@@ -52,14 +52,15 @@ router.get('/:id', (req, res) => {
 // Create product
 router.post('/', requirePermission('products.create'), (req, res) => {
   const db = getDB();
-  const { name, sku, barcode, category_id, description, sale_price, cost_price, tax_rate, unit, min_stock, current_stock, has_variants, warranty_months, supplier_id } = req.body;
+  const { name, sku, barcode, category_id, description, sale_price, price_editable, cost_price, tax_rate, unit, min_stock, current_stock, has_variants, warranty_months, supplier_id, image_path } = req.body;
   if (!name || !sku || sale_price === undefined) return res.status(400).json({ success: false, error: 'Name, SKU and sale price required' });
+  if (price_editable !== undefined && ![0, 1, '0', '1'].includes(price_editable)) return res.status(400).json({ success: false, error: 'price_editable must be 1 or 0' });
 
   const existing = db.prepare(`SELECT id FROM products WHERE (sku=? OR (barcode=? AND barcode IS NOT NULL)) AND deleted_at IS NULL`).get(sku, barcode || null);
   if (existing) return res.status(400).json({ success: false, error: 'SKU or barcode already exists' });
 
-  const stmt = db.prepare(`INSERT INTO products (name,sku,barcode,category_id,description,sale_price,cost_price,tax_rate,unit,min_stock,current_stock,has_variants,warranty_months,supplier_id,image_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-  const result = stmt.run(name, sku, barcode||null, category_id||null, description||null, +sale_price, +(cost_price||0), +(tax_rate||0), unit||'Pcs', +(min_stock||5), +(current_stock||0), +(has_variants||0), +(warranty_months||0), supplier_id||null, image_path||null);
+  const stmt = db.prepare(`INSERT INTO products (name,sku,barcode,category_id,description,sale_price,price_editable,cost_price,tax_rate,unit,min_stock,current_stock,has_variants,warranty_months,supplier_id,image_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const result = stmt.run(name, sku, barcode||null, category_id||null, description||null, +sale_price, +(price_editable||0), +(cost_price||0), +(tax_rate||0), unit||'Pcs', +(min_stock||5), +(current_stock||0), +(has_variants||0), +(warranty_months||0), supplier_id||null, image_path||null);
   
   if (current_stock > 0) {
     db.prepare(`INSERT INTO stock_movements (product_id,type,qty_change,qty_before,qty_after,user_id,notes) VALUES (?,?,?,?,?,?,?)`).run(result.lastInsertRowid,'opening',+current_stock,0,+current_stock,req.user.id,'Opening stock');
@@ -74,9 +75,10 @@ router.put('/:id', requirePermission('products.edit'), (req, res) => {
   const db = getDB();
   const old = db.prepare(`SELECT * FROM products WHERE id=? AND deleted_at IS NULL`).get(req.params.id);
   if (!old) return res.status(404).json({ success: false, error: 'Not found' });
-  const { name, sku, barcode, category_id, description, sale_price, cost_price, tax_rate, unit, min_stock, has_variants, warranty_months, supplier_id, is_active, image_path } = req.body;
-  db.prepare(`UPDATE products SET name=?,sku=?,barcode=?,category_id=?,description=?,sale_price=?,cost_price=?,tax_rate=?,unit=?,min_stock=?,has_variants=?,warranty_months=?,supplier_id=?,is_active=?,image_path=?,updated_at=datetime('now') WHERE id=?`)
-    .run(name||old.name, sku||old.sku, barcode||old.barcode, category_id??old.category_id, description??old.description, +(sale_price??old.sale_price), +(cost_price??old.cost_price), +(tax_rate??old.tax_rate), unit||old.unit, +(min_stock??old.min_stock), +(has_variants??old.has_variants), +(warranty_months??old.warranty_months), supplier_id??old.supplier_id, +(is_active??old.is_active), image_path!==undefined?image_path:old.image_path, req.params.id);
+  const { name, sku, barcode, category_id, description, sale_price, price_editable, cost_price, tax_rate, unit, min_stock, has_variants, warranty_months, supplier_id, is_active, image_path } = req.body;
+  if (price_editable !== undefined && ![0, 1, '0', '1'].includes(price_editable)) return res.status(400).json({ success: false, error: 'price_editable must be 1 or 0' });
+  db.prepare(`UPDATE products SET name=?,sku=?,barcode=?,category_id=?,description=?,sale_price=?,price_editable=?,cost_price=?,tax_rate=?,unit=?,min_stock=?,has_variants=?,warranty_months=?,supplier_id=?,is_active=?,image_path=?,updated_at=datetime('now') WHERE id=?`)
+    .run(name||old.name, sku||old.sku, barcode||old.barcode, category_id??old.category_id, description??old.description, +(sale_price??old.sale_price), +(price_editable??old.price_editable??0), +(cost_price??old.cost_price), +(tax_rate??old.tax_rate), unit||old.unit, +(min_stock??old.min_stock), +(has_variants??old.has_variants), +(warranty_months??old.warranty_months), supplier_id??old.supplier_id, +(is_active??old.is_active), image_path!==undefined?image_path:old.image_path, req.params.id);
   auditLog(db, req.user.id, 'UPDATE', 'product', +req.params.id, `Product updated: ${name||old.name}`, old, req.body);
   const updated = db.prepare(`SELECT p.*, c.name as category_name FROM products p LEFT JOIN categories c ON p.category_id=c.id WHERE p.id=?`).get(req.params.id);
   res.json({ success: true, data: updated });

@@ -20,6 +20,19 @@ function getDB() {
   // Create all tables
   db.exec(SCHEMA_SQL);
   
+  // Dynamic migrations
+  try {
+    db.prepare("ALTER TABLE sales ADD COLUMN walkin_customer_name TEXT").run();
+  } catch (e) {
+    // Ignore error if column already exists
+  }
+
+  try {
+    db.prepare("ALTER TABLE products ADD COLUMN price_editable INTEGER NOT NULL DEFAULT 0").run();
+  } catch (e) {
+    // Ignore error if column already exists
+  }
+
   return db;
 }
 

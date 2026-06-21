@@ -4,10 +4,12 @@ import useAuthStore from '../store/authStore';
 import useSettingsStore from '../store/settingsStore';
 import api from '../utils/api';
 import { cn, Spinner, Modal, Input, Select, Btn, Alert } from '../components/shared/UI';
+
 import toast from 'react-hot-toast';
 import { PKR } from '../utils/format';
 
 const screens = {
+  
   dashboard: lazy(() => import('./Dashboard')),
   pos: lazy(() => import('./POS')),
   register: lazy(() => import('./Register')),
@@ -103,6 +105,22 @@ export default function MainLayout({ onLogout }) {
     }
   }, [page]);
 
+  // Listen for global hotkey events from main process
+  useEffect(() => {
+    const handler = (event, action) => {
+      if (action === 'openSettings') setPage('settings');
+      else if (action === 'openReports') setPage('reports');
+    };
+    if (window.electronAPI?.onHotkey) {
+      window.electronAPI.onHotkey(handler);
+    }
+    return () => {
+      if (window.electronAPI?.removeHotkeyListener) {
+        window.electronAPI.removeHotkeyListener(handler);
+      }
+    };
+  }, []);
+
   const handleToggleFullscreen = async () => {
     if (window.electronAPI?.toggleFullScreen) {
       const fs = await window.electronAPI.toggleFullScreen();
@@ -117,7 +135,7 @@ export default function MainLayout({ onLogout }) {
     try {
       const r = await api.get(`/customers/search?q=${encodeURIComponent(q)}`);
       // Filter only customers with active loan_balance
-      const filtered = (r.data.data || []).filter(c => c.loan_balance > 0);
+      const filtered = (r.data.data || []).filter(c => c.loan_balance >= 0);
       setQuickResults(filtered);
     } catch {}
     setQuickSearching(false);
@@ -318,6 +336,14 @@ export default function MainLayout({ onLogout }) {
             <button onClick={handleToggleFullscreen} title="Toggle Fullscreen" className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground">
               {isFullscreen ? <Minimize2 className="w-4 h-4"/> : <Maximize2 className="w-4 h-4"/>}
             </button>
+            {/* Shortcut button: Settings */}
+            <button onClick={() => setPage('settings')} title="Open Settings (Ctrl+Shift+S)" className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground">
+              <Settings className="w-4 h-4"/>
+            </button>
+            {/* Shortcut button: Reports */}
+            <button onClick={() => setPage('reports')} title="Open Reports (Ctrl+Shift+R)" className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground">
+              <BarChart3 className="w-4 h-4"/>
+            </button>
             <button onClick={() => setDark(!dark)} className="w-9 h-9 rounded-xl flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground">
               {dark ? <Sun className="w-4 h-4"/> : <Moon className="w-4 h-4"/>}
             </button>
@@ -356,7 +382,8 @@ export default function MainLayout({ onLogout }) {
                 {quickSearching && <div className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />}
               </div>
               {quickResults.length > 0 && (
-                <div className="bg-card border border-border rounded-xl shadow-xl max-h-48 overflow-y-auto divide-y divide-border mt-2">
+                <div className="bg-card border border-border rounded-xl shadow-xl max-h-96 overflow-y-auto divide-y divide-border mt-2 relative z-30">
+
                   {quickResults.map(c => (
                     <button key={c.id} onClick={() => selectQuickCustomer(c)}
                       className="w-full flex items-center justify-between p-3 hover:bg-muted text-left transition-colors">

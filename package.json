@@ -12,7 +12,8 @@
     "build": "vite build && electron-builder",
     "build:win": "vite build && electron-builder --win",
     "migrate": "node electron/database/migrate.js",
-    "seed": "node electron/database/seed.js"
+    "seed": "node electron/database/seed.js",
+    "gen-key": "node scripts/generate-key.js"
   },
   "build": {
     "appId": "com.smartpos.enterprise",

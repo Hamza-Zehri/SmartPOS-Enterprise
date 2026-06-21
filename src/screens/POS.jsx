@@ -16,6 +16,7 @@ export default function POS() {
   const [search, setSearch] = useState('');
   const [selCat, setSelCat] = useState('all');
   const [customer, setCustomer] = useState(null);
+  const [walkinName, setWalkinName] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerResults, setCustomerResults] = useState([]);
   const [discount, setDiscount] = useState('');
@@ -28,6 +29,8 @@ export default function POS() {
   const [processing, setProcessing] = useState(false);
   const [heldInvoices, setHeldInvoices] = useState([]);
   const [showHeld, setShowHeld] = useState(false);
+  const [pricePrompt, setPricePrompt] = useState(null);
+  const [customPrice, setCustomPrice] = useState('');
   const searchRef = useRef(null);
 
   // settings & custom printing states
@@ -80,21 +83,40 @@ export default function POS() {
     (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.sku?.toLowerCase().includes(search.toLowerCase()))
   );
 
-  const addToCart = (p) => {
+  const addProductToCart = (p, enteredPrice) => {
     if (p.current_stock <= 0) { toast.error(`${p.name} is out of stock`); return; }
+    const salePrice = enteredPrice !== undefined ? Number(enteredPrice) : Number(p.sale_price);
+    const cartKey = `${p.id}:${salePrice}`;
     setCart(c => {
-      const ex = c.find(i => i.id === p.id);
+      const ex = c.find(i => (i.cart_key || `${i.id}:${i.sale_price}`) === cartKey);
       if (ex) {
         if (ex.qty >= p.current_stock) { toast.error('Cannot exceed available stock'); return c; }
-        return c.map(i => i.id === p.id ? { ...i, qty: i.qty + 1 } : i);
+        return c.map(i => (i.cart_key || `${i.id}:${i.sale_price}`) === cartKey ? { ...i, qty: i.qty + 1 } : i);
       }
-      return [...c, { ...p, qty: 1, lineDiscount: 0 }];
+      return [...c, { ...p, sale_price: salePrice, cart_key: cartKey, qty: 1, lineDiscount: 0 }];
     });
   };
 
-  const updateQty = (id, qty) => {
-    if (qty <= 0) setCart(c => c.filter(i => i.id !== id));
-    else setCart(c => c.map(i => i.id === id ? { ...i, qty } : i));
+  const addToCart = (p) => {
+    if (+(p.price_editable || 0) === 1) {
+      setPricePrompt(p);
+      setCustomPrice(String(p.sale_price || 0));
+      return;
+    }
+    addProductToCart(p);
+  };
+
+  const confirmCustomPrice = () => {
+    const price = Number(customPrice);
+    if (!price || price <= 0) { toast.error('Enter a valid price'); return; }
+    addProductToCart(pricePrompt, price);
+    setPricePrompt(null);
+    setCustomPrice('');
+  };
+
+  const updateQty = (key, qty) => {
+    if (qty <= 0) setCart(c => c.filter(i => (i.cart_key || i.id) !== key));
+    else setCart(c => c.map(i => (i.cart_key || i.id) === key ? { ...i, qty } : i));
   };
 
   // Top-bar customer search
@@ -168,6 +190,7 @@ export default function POS() {
     try {
       const payload = {
         customer_id: effectiveCustomer?.id || null,
+        walkin_customer_name: walkinName.trim() || null,
         items: cart.map(i => ({ product_id: i.id, qty: i.qty, unit_price: i.sale_price, tax_rate: i.tax_rate || 0, discount_pct: 0 })),
         payment_method: payMode,
         payment_reference: txRef || null,
@@ -181,7 +204,7 @@ export default function POS() {
       
       const completedInvoice = { 
         ...r.data.data, 
-        customerName: effectiveCustomer?.name,
+        customerName: effectiveCustomer?.name || r.data.data.customer_name,
         customerPhone: effectiveCustomer?.phone,
         customerWhatsapp: effectiveCustomer?.whatsapp
       };
@@ -189,7 +212,7 @@ export default function POS() {
       setCart([]); setCustomer(null); setDiscount('');
       setCashTendered(''); setTxRef(''); setPayMode('cash');
       setCreditCustomer(null); setCreditSearch('');
-      setCustomerSearch('');
+      setCustomerSearch(''); setWalkinName('');
       toast.success('Sale completed!');
 
       // Auto print if checked
@@ -248,8 +271,34 @@ export default function POS() {
 
   const printReceipt = async (inv) => {
     if (!inv) return;
-    const width = settings?.thermal_width || '80mm';
-    const containerWidth = width === '58mm' ? '200px' : '280px';
+
+    // ── Thermal width setup ──────────────────────────────────────────────────
+    const thermalWidth = settings?.thermal_width || '80mm';
+    const is58mm = thermalWidth === '58mm';
+    const pageWidth = is58mm ? '58mm' : '80mm';
+    const containerWidth = is58mm ? '54mm' : '76mm';
+
+    // ── Fetch logo as base64 so it works inside data: URI ────────────────────
+    let logoDataUri = null;
+    if (settings?.invoice_show_logo !== 0 && settings?.logo_path) {
+      try {
+        const resp = await fetch(`http://127.0.0.1:4321${settings.logo_path}`);
+        const blob = await resp.blob();
+        logoDataUri = await new Promise((res) => {
+          const reader = new FileReader();
+          reader.onloadend = () => res(reader.result);
+          reader.readAsDataURL(blob);
+        });
+      } catch (e) {
+        console.warn('Could not load logo for receipt:', e);
+      }
+    }
+
+    const logoHtml = logoDataUri
+      ? `<img src="${logoDataUri}" alt="logo" style="max-width:${is58mm ? '120px' : '160px'}; max-height:80px; object-fit:contain; display:block; margin:0 auto 6px;"/>`
+      : '';
+
+    // ── Items rows ───────────────────────────────────────────────────────────
     const itemsHtml = (inv.items || []).map(item => `
       <tr>
         <td style="padding: 3px 0; font-size: 11px;">
@@ -270,8 +319,11 @@ export default function POS() {
         <meta charset="utf-8">
         <style>
           @media print {
-            @page { margin: 0; }
-            body { margin: 0; padding: 5px; }
+            @page {
+              size: ${pageWidth} auto;
+              margin: 0;
+            }
+            body { margin: 0; padding: 4px; }
           }
           body {
             width: ${containerWidth};
@@ -279,31 +331,35 @@ export default function POS() {
             color: #000;
             background: #fff;
             margin: 0 auto;
-            padding: 5px;
+            padding: 4px;
+            font-size: 11px;
           }
           .text-center { text-align: center; }
-          .text-right { text-align: right; }
-          .bold { font-weight: bold; }
-          .divider { border-top: 1px dashed #000; margin: 8px 0; }
-          table { width: 100%; border-collapse: collapse; }
+          .text-right  { text-align: right; }
+          .bold        { font-weight: bold; }
+          .divider     { border-top: 1px dashed #000; margin: 6px 0; }
+          table        { width: 100%; border-collapse: collapse; }
           .totals-table td { padding: 2px 0; font-size: 11px; }
         </style>
       </head>
       <body>
         <div class="text-center">
-          <span style="font-size: 16px; font-weight: bold;">${settings?.name || 'SmartPOS Store'}</span><br/>
+          ${logoHtml}
+          <span style="font-size: ${is58mm ? '14px' : '16px'}; font-weight: bold;">${settings?.name || 'SmartPOS Store'}</span><br/>
           ${settings?.address ? `<span style="font-size: 10px;">${settings.address}</span><br/>` : ''}
-          ${settings?.city ? `<span style="font-size: 10px;">${settings.city}</span><br/>` : ''}
-          ${settings?.phone ? `<span style="font-size: 10px;">Phone: ${settings.phone}</span><br/>` : ''}
-          ${settings?.ntn ? `<span style="font-size: 9px;">NTN: ${settings.ntn}</span>` : ''}
-          ${settings?.strn ? ` <span style="font-size: 9px;">STRN: ${settings.strn}</span>` : ''}
+          ${settings?.city    ? `<span style="font-size: 10px;">${settings.city}</span><br/>` : ''}
+          ${settings?.phone   ? `<span style="font-size: 10px;">Phone: ${settings.phone}</span><br/>` : ''}
+          ${settings?.ntn     ? `<span style="font-size: 9px;">NTN: ${settings.ntn}</span>` : ''}
+          ${settings?.strn    ? ` <span style="font-size: 9px;">STRN: ${settings.strn}</span>` : ''}
         </div>
         <div class="divider"></div>
-        <div style="font-size: 10px; line-height: 1.3;">
+        <div style="font-size: 10px; line-height: 1.4;">
           <div><strong>Invoice:</strong> ${inv.invoice_number}</div>
           <div><strong>Date:</strong> ${new Date(inv.sale_date).toLocaleString('en-PK')}</div>
           <div><strong>Cashier:</strong> ${inv.cashier_name || 'System'}</div>
-          ${inv.customer_name ? `<div><strong>Customer:</strong> ${inv.customer_name}</div>` : ''}
+          ${inv.customer_name
+            ? `<div><strong>Customer:</strong> ${inv.customer_name}</div>`
+            : `<div><strong>Customer:</strong> Walk-in</div>`}
         </div>
         <div class="divider"></div>
         <table>
@@ -313,9 +369,7 @@ export default function POS() {
               <th style="text-align: right; font-size: 11px;">Total</th>
             </tr>
           </thead>
-          <tbody>
-            ${itemsHtml}
-          </tbody>
+          <tbody>${itemsHtml}</tbody>
         </table>
         <div class="divider"></div>
         <table class="totals-table">
@@ -324,44 +378,40 @@ export default function POS() {
             <td class="text-right">${PKR(inv.subtotal)}</td>
           </tr>
           ${inv.discount_amount > 0 ? `
-            <tr>
-              <td>Discount (${inv.discount_pct}%):</td>
-              <td class="text-right">-${PKR(inv.discount_amount)}</td>
-            </tr>
-          ` : ''}
+          <tr>
+            <td>Discount (${inv.discount_pct}%):</td>
+            <td class="text-right">-${PKR(inv.discount_amount)}</td>
+          </tr>` : ''}
           ${inv.tax_amount > 0 ? `
-            <tr>
-              <td>GST (${settings?.tax_rate || 17}%):</td>
-              <td class="text-right">${PKR(inv.tax_amount)}</td>
-            </tr>
-          ` : ''}
-          <tr class="bold" style="font-size: 12px;">
-            <td>Total:</td>
-            <td class="text-right">${PKR(inv.total_amount)}</td>
+          <tr>
+            <td>GST (${settings?.tax_rate || 17}%):</td>
+            <td class="text-right">${PKR(inv.tax_amount)}</td>
+          </tr>` : ''}
+          <tr class="bold" style="font-size: 13px; border-top: 1px solid #000;">
+            <td style="padding-top:4px;">TOTAL:</td>
+            <td class="text-right" style="padding-top:4px;">${PKR(inv.total_amount)}</td>
           </tr>
           <tr>
-            <td>Payment Method:</td>
+            <td>Payment:</td>
             <td class="text-right" style="text-transform: capitalize;">${inv.payment_method}</td>
           </tr>
           ${inv.payment_method === 'cash' && inv.paid_amount > inv.total_amount ? `
-            <tr>
-              <td>Tendered:</td>
-              <td class="text-right">${PKR(inv.paid_amount)}</td>
-            </tr>
-            <tr>
-              <td>Change:</td>
-              <td class="text-right">${PKR(inv.paid_amount - inv.total_amount)}</td>
-            </tr>
-          ` : ''}
+          <tr>
+            <td>Tendered:</td>
+            <td class="text-right">${PKR(inv.paid_amount)}</td>
+          </tr>
+          <tr class="bold">
+            <td>Change:</td>
+            <td class="text-right">${PKR(inv.paid_amount - inv.total_amount)}</td>
+          </tr>` : ''}
           ${inv.payment_method === 'loan' && inv.due_amount > 0 ? `
-            <tr>
-              <td>Due/Outstanding:</td>
-              <td class="text-right" style="color: red; font-weight: bold;">${PKR(inv.due_amount)}</td>
-            </tr>
-          ` : ''}
+          <tr>
+            <td style="color:red; font-weight:bold;">Outstanding:</td>
+            <td class="text-right" style="color:red; font-weight:bold;">${PKR(inv.due_amount)}</td>
+          </tr>` : ''}
         </table>
         <div class="divider"></div>
-        <div class="text-center" style="font-size: 10px; margin-top: 10px;">
+        <div class="text-center" style="font-size: 10px; margin-top: 8px; margin-bottom: 8px;">
           ${settings?.receipt_footer || 'Thank you for shopping with us!'}
         </div>
       </body>
@@ -485,8 +535,10 @@ export default function POS() {
             </div>
           ) : (
             <div className="divide-y divide-border">
-              {cart.map(item => (
-                <div key={item.id} className="p-3 flex gap-3">
+              {cart.map(item => {
+                const itemKey = item.cart_key || item.id;
+                return (
+                <div key={itemKey} className="p-3 flex gap-3">
                   <div className="w-10 h-10 rounded-lg bg-muted flex-shrink-0 overflow-hidden">
                     {item.image_path ? <img src={`http://127.0.0.1:4321${item.image_path}`} alt={item.name} className="w-full h-full object-cover"/> : <Package className="w-5 h-5 m-2.5 text-muted-foreground opacity-50"/>}
                   </div>
@@ -495,16 +547,17 @@ export default function POS() {
                     <p className="text-[10px] text-muted-foreground">{PKR(item.sale_price)} each</p>
                     <div className="flex items-center justify-between mt-2">
                       <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
-                        <button onClick={() => updateQty(item.id, item.qty - 1)} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-card transition-colors font-bold text-sm">-</button>
+                        <button onClick={() => updateQty(itemKey, item.qty - 1)} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-card transition-colors font-bold text-sm">-</button>
                         <span className="text-xs font-bold w-6 text-center">{item.qty}</span>
-                        <button onClick={() => updateQty(item.id, item.qty + 1)} disabled={item.qty >= item.current_stock} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-card transition-colors font-bold text-sm disabled:opacity-40">+</button>
+                        <button onClick={() => updateQty(itemKey, item.qty + 1)} disabled={item.qty >= item.current_stock} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-card transition-colors font-bold text-sm disabled:opacity-40">+</button>
                       </div>
                       <p className="text-xs font-bold text-foreground">{PKR(item.sale_price * item.qty)}</p>
                     </div>
                   </div>
-                  <button onClick={() => updateQty(item.id, 0)} className="text-muted-foreground hover:text-red-500 flex-shrink-0 mt-1"><X className="w-3.5 h-3.5"/></button>
+                  <button onClick={() => updateQty(itemKey, 0)} className="text-muted-foreground hover:text-red-500 flex-shrink-0 mt-1"><X className="w-3.5 h-3.5"/></button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -542,6 +595,19 @@ export default function POS() {
         )}
       </div>
 
+      <Modal open={!!pricePrompt} onClose={() => { setPricePrompt(null); setCustomPrice(''); }} title="Enter Product Price" size="sm"
+        footer={<div className="flex justify-end gap-3"><Btn variant="ghost" onClick={() => { setPricePrompt(null); setCustomPrice(''); }}>Cancel</Btn><Btn onClick={confirmCustomPrice} icon={Plus}>Add to Cart</Btn></div>}>
+        {pricePrompt && (
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm font-bold text-foreground">{pricePrompt.name}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Default price: {PKR(pricePrompt.sale_price)}</p>
+            </div>
+            <Input label="Custom Price (Rs.)" type="number" min="1" value={customPrice} onChange={setCustomPrice}/>
+          </div>
+        )}
+      </Modal>
+
       {/* ── Payment Modal ── */}
       <Modal open={showPayment} onClose={() => !processing && setShowPayment(false)} title="Process Payment" size="md">
         <div className="space-y-4">
@@ -551,6 +617,11 @@ export default function POS() {
             <p className="text-4xl font-bold mt-1">{PKR(total)}</p>
             <p className="text-xs opacity-60 mt-1">{cart.reduce((s,i)=>s+i.qty,0)} items{customer ? ` · ${customer.name}` : ' · Walk-in'}</p>
           </div>
+
+          {/* Optional Walk-in Customer Name */}
+          {!customer && payMode !== 'loan' && (
+            <Input label="Customer Name (Optional for receipt)" placeholder="Enter customer name..." value={walkinName} onChange={setWalkinName} icon={User}/>
+          )}
 
           {/* Payment method selector */}
           <div>
@@ -740,7 +811,7 @@ export default function POS() {
             </div>
             <div className="text-center">
               <p className="font-bold text-foreground text-lg">Sale Completed!</p>
-              <p className="text-sm text-muted-foreground mt-1">{showSuccess.invoice_number} · {PKR(showSuccess.total_amount)}</p>
+              <p className="text-sm text-muted-foreground mt-1">{showSuccess.invoice_number} · {PKR(showSuccess.total_amount)}{showSuccess.customerName ? ` · ${showSuccess.customerName}` : ' · Walk-in'}</p>
               {showSuccess.payment_method === 'loan' && showSuccess.customerName && (
                 <div className="mt-2 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/30 rounded-lg px-3 py-2">
                   <p className="text-xs text-amber-700 font-medium">📋 Credit sale recorded for: {showSuccess.customerName}</p>

@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT,
   image_path TEXT,
   sale_price INTEGER NOT NULL DEFAULT 0,
+  price_editable INTEGER NOT NULL DEFAULT 0 CHECK (price_editable IN (0, 1)),
   cost_price INTEGER NOT NULL DEFAULT 0,
   tax_rate REAL DEFAULT 0,
   unit TEXT DEFAULT 'Pcs',
@@ -187,6 +188,7 @@ CREATE TABLE IF NOT EXISTS sales (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   invoice_number TEXT UNIQUE NOT NULL,
   customer_id INTEGER REFERENCES customers(id),
+  walkin_customer_name TEXT,
   user_id INTEGER NOT NULL REFERENCES users(id),
   subtotal INTEGER NOT NULL DEFAULT 0,
   discount_amount INTEGER DEFAULT 0,
@@ -286,6 +288,18 @@ CREATE TABLE IF NOT EXISTS purchase_items (
   expiry_date TEXT,
   batch_number TEXT,
   line_total INTEGER NOT NULL
+);
+
+-- Purchase Payments
+CREATE TABLE IF NOT EXISTS purchase_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purchase_id INTEGER NOT NULL REFERENCES purchases(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'cash',
+  reference TEXT,
+  notes TEXT,
+  payment_date TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- Stock Movements

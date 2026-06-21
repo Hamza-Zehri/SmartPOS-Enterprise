@@ -23,27 +23,42 @@ export default function Reports() {
     api.get('/settings').then(r => setSettings(r.data.data)).catch(() => {});
   }, []);
 
-  const load = async () => {
+  const load = async (selectedTab = tab, active = () => true) => {
     setLoading(true);
+    // Clear previous report data to avoid displaying stale content when switching tabs
+    setData(null);
     try {
       const params = `?date_from=${dateFrom}&date_to=${dateTo}`;
       let r;
-      if (tab === 'sales') r = await api.get(`/reports/sales${params}`);
-      else if (tab === 'profit') r = await api.get(`/reports/profit${params}`);
-      else if (tab === 'stock') r = await api.get('/reports/stock');
-      else if (tab === 'customers') r = await api.get('/reports/customers');
-      else if (tab === 'loans') r = await api.get('/reports/loans');
-      else if (tab === 'expenses') r = await api.get(`/reports/expenses${params}`);
-      setData(r?.data?.data || null);
-    } catch { setData(null); }
-    setLoading(false);
+      if (selectedTab === 'sales') r = await api.get(`/reports/sales${params}`);
+      else if (selectedTab === 'profit') r = await api.get(`/reports/profit${params}`);
+      else if (selectedTab === 'stock') r = await api.get('/reports/stock');
+      else if (selectedTab === 'customers') r = await api.get('/reports/customers');
+      else if (selectedTab === 'loans') r = await api.get(`/reports/loans${params}`);
+      else if (selectedTab === 'expenses') r = await api.get(`/reports/expenses${params}`);
+      if (active()) setData(r?.data?.data || null);
+    } catch (e) {
+      if (active()) {
+        setData(null);
+        toast.error(e.response?.data?.error || e.response?.data?.message || 'Failed to load report');
+      }
+    } finally {
+      if (active()) setLoading(false);
+    }
   };
 
-  useEffect(() => { load(); }, [tab, dateFrom, dateTo]);
+  useEffect(() => {
+    let active = true;
+    load(tab, () => active);
+    return () => { active = false; };
+  }, [tab, dateFrom, dateTo]);
 
   const renderSales = () => {
-    if (!data) return null;
-    const { rows, totals, byMethod, topProducts } = data;
+    if (!data) return <p className="text-sm text-muted-foreground">No sales data available.</p>;
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    const totals = data.totals || { revenue: 0, transactions: 0, discounts: 0 };
+    const byMethod = Array.isArray(data.byMethod) ? data.byMethod : [];
+    const topProducts = Array.isArray(data.topProducts) ? data.topProducts : [];
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-3 gap-4">
@@ -63,10 +78,11 @@ export default function Reports() {
           </div>
           <div className="col-span-4 bg-card rounded-2xl border border-border p-5 shadow-sm">
             <h3 className="font-semibold text-foreground mb-3">By Payment Method</h3>
+            {byMethod.length === 0 && <p className="text-sm text-muted-foreground">No payments in this period.</p>}
             {byMethod.map((m,i)=>(
               <div key={m.payment_method} className="mb-3">
                 <div className="flex justify-between text-xs mb-1"><span className="font-medium capitalize">{m.payment_method}</span><span className="font-bold">{PKR_SHORT(m.total)}</span></div>
-                <div className="h-1.5 bg-muted rounded-full"><div className="h-full rounded-full" style={{width:`${(m.total/totals.revenue*100).toFixed(0)}%`,background:COLORS[i]}}/></div>
+                <div className="h-1.5 bg-muted rounded-full"><div className="h-full rounded-full" style={{width:`${totals.revenue > 0 ? (m.total/totals.revenue*100).toFixed(0) : 0}%`,background:COLORS[i]}}/></div>
               </div>
             ))}
           </div>
@@ -87,15 +103,16 @@ export default function Reports() {
   };
 
   const renderStock = () => {
-    if (!data) return null;
+    if (!data) return <p className="text-sm text-muted-foreground">No stock data available.</p>;
     const { rows, summary } = data;
+    if (!rows || rows.length === 0) return <p className="text-sm text-muted-foreground">No stock records found.</p>;
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-4 gap-4">
-          <StatCard title="Total Products" value={summary.total_products.toString()} icon={Package} color="blue"/>
-          <StatCard title="Stock Value" value={PKR_SHORT(summary.total_value)} sub="At cost" icon={DollarSign} color="emerald"/>
-          <StatCard title="Low Stock" value={summary.low_stock.toString()} icon={Package} color="amber"/>
-          <StatCard title="Out of Stock" value={summary.out_of_stock.toString()} icon={Package} color="red"/>
+          <StatCard title="Total Products" value={(summary?.total_products ?? 0).toString()} icon={Package} color="blue"/>
+          <StatCard title="Stock Value" value={PKR_SHORT(summary?.total_value ?? 0)} sub="At cost" icon={DollarSign} color="emerald"/>
+          <StatCard title="Low Stock" value={(summary?.low_stock ?? 0).toString()} icon={Package} color="amber"/>
+          <StatCard title="Out of Stock" value={(summary?.out_of_stock ?? 0).toString()} icon={Package} color="red"/>
         </div>
         <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
           <Table headers={['Product','Category',{label:'Stock',align:'center'},{label:'Cost Value',align:'right'},{label:'Retail Value',align:'right'},'Status']}>
@@ -113,15 +130,16 @@ export default function Reports() {
   };
 
   const renderLoans = () => {
-    if (!data) return null;
+    if (!data) return <p className="text-sm text-muted-foreground">No loan data available.</p>;
     const { rows, summary } = data;
+    if (!rows || rows.length === 0) return <p className="text-sm text-muted-foreground">No loan records found.</p>;
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-4 gap-4">
-          <StatCard title="Total Outstanding" value={PKR_SHORT(summary.total_outstanding)} icon={CreditCard} color="red"/>
-          <StatCard title="Total Collected" value={PKR_SHORT(summary.total_collected)} icon={DollarSign} color="emerald"/>
-          <StatCard title="Active Loans" value={summary.active_loans.toString()} icon={Users} color="blue"/>
-          <StatCard title="Overdue" value={summary.overdue_loans.toString()} icon={CreditCard} color="amber"/>
+          <StatCard title="Total Outstanding" value={PKR_SHORT(summary?.total_outstanding ?? 0)} icon={CreditCard} color="red"/>
+          <StatCard title="Total Collected" value={PKR_SHORT(summary?.total_collected ?? 0)} icon={DollarSign} color="emerald"/>
+          <StatCard title="Active Loans" value={(summary?.active_loans ?? 0).toString()} icon={Users} color="blue"/>
+          <StatCard title="Overdue" value={(summary?.overdue_loans ?? 0).toString()} icon={CreditCard} color="amber"/>
         </div>
         <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
           <Table headers={['Customer','Phone','Principal','Paid','Outstanding','Status','Due Date']}>

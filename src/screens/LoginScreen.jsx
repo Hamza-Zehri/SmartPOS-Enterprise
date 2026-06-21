@@ -1,30 +1,37 @@
-import { useState } from 'react';
-import { Store, User, Lock } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { Store, Lock, KeyRound } from 'lucide-react';
 import api from '../utils/api';
 import useAuthStore from '../store/authStore';
-import { Input, Btn, Alert } from '../components/shared/UI';
+import { Btn, Alert } from '../components/shared/UI';
 import toast from 'react-hot-toast';
 
 export default function LoginScreen({ onLogin }) {
-  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const inputRef = useRef(null);
   const { login } = useAuthStore();
+
+  useEffect(() => {
+    setTimeout(() => inputRef.current?.focus(), 300);
+  }, []);
 
   const handleLogin = async (e) => {
     e?.preventDefault();
-    if (!username || !password) { setError('Please enter username and password'); return; }
+    if (!password.trim()) { setError('Please enter your password'); return; }
     setLoading(true); setError('');
     try {
-      const res = await api.post('/auth/login', { username, password });
+      const res = await api.post('/auth/login-password', { password });
       if (res.data.success) {
         login(res.data.data.user, res.data.data.token);
         toast.success(`Welcome back, ${res.data.data.user.name}!`);
         onLogin();
       }
     } catch (e) {
-      setError(e.response?.data?.error || 'Login failed. Check credentials.');
+      setError(e.response?.data?.error || 'Incorrect password. Please try again.');
+      setPassword('');
+      inputRef.current?.focus();
     } finally { setLoading(false); }
   };
 
@@ -38,7 +45,7 @@ export default function LoginScreen({ onLogin }) {
             <Store className="w-10 h-10 text-white" />
           </div>
           <h1 className="text-4xl font-bold text-white mb-3">SmartPOS Enterprise</h1>
-          <p className="text-blue-200/70 text-lg mb-2">Pakistan's complete POS & business management</p>
+          <p className="text-blue-200/70 text-lg mb-2">Pakistan's complete POS &amp; business management</p>
           <p className="text-blue-300/60 text-sm mb-10">Rs. · Easypaisa · JazzCash · +92 · GST Ready</p>
           <div className="grid grid-cols-2 gap-4 text-left">
             {[
@@ -59,6 +66,7 @@ export default function LoginScreen({ onLogin }) {
       {/* Right login form */}
       <div className="w-full lg:w-[440px] flex items-center justify-center p-8 bg-white dark:bg-slate-900">
         <div className="w-full max-w-sm">
+          {/* Logo */}
           <div className="flex items-center gap-3 mb-8">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center">
               <Store className="w-5 h-5 text-white" />
@@ -68,22 +76,53 @@ export default function LoginScreen({ onLogin }) {
               <p className="text-[10px] text-slate-400">v1.0.0 · Pakistan Edition</p>
             </div>
           </div>
+
           <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-1">Welcome back</h2>
-          <p className="text-slate-500 text-sm mb-8">Sign in to your dashboard</p>
-          <form onSubmit={handleLogin} className="flex flex-col gap-4">
+          <p className="text-slate-500 text-sm mb-8">Enter your password to sign in</p>
+
+          <form onSubmit={handleLogin} className="flex flex-col gap-5">
             {error && <Alert type="danger">{error}</Alert>}
-            <Input label="Username" placeholder="Enter your username" value={username} onChange={setUsername} icon={User} required />
-            <Input label="Password" type="password" placeholder="Enter your password" value={password} onChange={setPassword} icon={Lock} required />
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" className="w-4 h-4 rounded border-slate-300 accent-blue-600" />
-                <span className="text-xs text-slate-600 dark:text-slate-400">Remember me</span>
+
+            {/* Password-only field */}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">
+                Password
               </label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                <input
+                  ref={inputRef}
+                  id="login-password"
+                  type={showPass ? 'text' : 'password'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-12 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass(v => !v)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                  tabIndex={-1}
+                >
+                  <KeyRound className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                Each staff account has a unique password — the system will identify you automatically.
+              </p>
             </div>
-            <Btn type="submit" loading={loading} className="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-lg shadow-blue-500/25 mt-1">
+
+            <Btn
+              type="submit"
+              loading={loading}
+              className="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-lg shadow-blue-500/25 mt-1"
+            >
               Sign In to SmartPOS
             </Btn>
           </form>
+
           <p className="text-center text-[10px] text-slate-400 mt-6">© 2026 SmartPOS Enterprise · Pakistan</p>
           <p className="text-center text-[10px] text-blue-500/80 font-medium mt-1">Developed by: Engr. Hamza Asad (03357981318)</p>
         </div>

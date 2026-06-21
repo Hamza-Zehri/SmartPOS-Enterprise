@@ -15,7 +15,7 @@ function nextInvoiceNumber(db) {
 // Create sale
 router.post('/', requirePermission('pos.sale'), (req, res) => {
   const db = getDB();
-  const { customer_id, items, payment_method, payment_reference, discount_pct, discount_amount, notes, due_date, paid_amount } = req.body;
+  const { customer_id, walkin_customer_name, items, payment_method, payment_reference, discount_pct, discount_amount, notes, due_date, paid_amount } = req.body;
 
   if (!items || !items.length) return res.status(400).json({ success: false, error: 'No items in sale' });
   if (!payment_method) return res.status(400).json({ success: false, error: 'Payment method required' });
@@ -61,9 +61,8 @@ router.post('/', requirePermission('pos.sale'), (req, res) => {
   }
 
   const createSale = db.transaction(() => {
-    // Insert sale
-    const saleResult = db.prepare(`INSERT INTO sales (invoice_number,customer_id,user_id,subtotal,discount_amount,discount_pct,tax_amount,total_amount,paid_amount,due_amount,payment_method,payment_reference,notes,is_loan,sale_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))`).run(
-      invoiceNumber, customer_id||null, req.user.id, subtotal, discAmt, discount_pct||0, taxAmt, totalAmount, paidAmt, dueAmt, payment_method, payment_reference||null, notes||null, isLoan
+    const saleResult = db.prepare(`INSERT INTO sales (invoice_number,customer_id,walkin_customer_name,user_id,subtotal,discount_amount,discount_pct,tax_amount,total_amount,paid_amount,due_amount,payment_method,payment_reference,notes,is_loan,sale_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))`).run(
+      invoiceNumber, customer_id||null, walkin_customer_name||null, req.user.id, subtotal, discAmt, discount_pct||0, taxAmt, totalAmount, paidAmt, dueAmt, payment_method, payment_reference||null, notes||null, isLoan
     );
     const saleId = saleResult.lastInsertRowid;
 
@@ -96,7 +95,7 @@ router.post('/', requirePermission('pos.sale'), (req, res) => {
   const saleId = createSale();
   auditLog(db, req.user.id, 'CREATE', 'sale', saleId, `Sale created: ${invoiceNumber} Rs.${totalAmount}`);
 
-  const sale = db.prepare(`SELECT s.*, c.name as customer_name, c.phone as customer_phone, u.name as cashier_name FROM sales s LEFT JOIN customers c ON s.customer_id=c.id JOIN users u ON s.user_id=u.id WHERE s.id=?`).get(saleId);
+  const sale = db.prepare(`SELECT s.*, COALESCE(c.name, s.walkin_customer_name) as customer_name, c.phone as customer_phone, u.name as cashier_name FROM sales s LEFT JOIN customers c ON s.customer_id=c.id JOIN users u ON s.user_id=u.id WHERE s.id=?`).get(saleId);
   const saleItems = db.prepare(`SELECT * FROM sale_items WHERE sale_id=?`).all(saleId);
   res.json({ success: true, data: { ...sale, items: saleItems } });
 });
@@ -108,7 +107,7 @@ router.get('/', (req, res) => {
   let where = ["1=1"];
   let params = [];
 
-  if (search) { where.push("(s.invoice_number LIKE ? OR c.name LIKE ? OR c.phone LIKE ?)"); params.push(`%${search}%`,`%${search}%`,`%${search}%`); }
+  if (search) { where.push("(s.invoice_number LIKE ? OR c.name LIKE ? OR s.walkin_customer_name LIKE ? OR c.phone LIKE ?)"); params.push(`%${search}%`,`%${search}%`,`%${search}%`,`%${search}%`); }
   if (date_from) { where.push("date(s.sale_date)>=?"); params.push(date_from); }
   if (date_to) { where.push("date(s.sale_date)<=?"); params.push(date_to); }
   if (customer_id) { where.push("s.customer_id=?"); params.push(customer_id); }
@@ -116,14 +115,14 @@ router.get('/', (req, res) => {
   if (status) { where.push("s.status=?"); params.push(status); }
 
   const total = db.prepare(`SELECT COUNT(*) as c FROM sales s LEFT JOIN customers c ON s.customer_id=c.id WHERE ${where.join(' AND ')}`).get(...params).c;
-  const rows = db.prepare(`SELECT s.*, c.name as customer_name, u.name as cashier_name FROM sales s LEFT JOIN customers c ON s.customer_id=c.id JOIN users u ON s.user_id=u.id WHERE ${where.join(' AND ')} ORDER BY s.sale_date DESC LIMIT ${limit} OFFSET ${(page-1)*limit}`).all(...params);
+  const rows = db.prepare(`SELECT s.*, COALESCE(c.name, s.walkin_customer_name) as customer_name, u.name as cashier_name FROM sales s LEFT JOIN customers c ON s.customer_id=c.id JOIN users u ON s.user_id=u.id WHERE ${where.join(' AND ')} ORDER BY s.sale_date DESC LIMIT ${limit} OFFSET ${(page-1)*limit}`).all(...params);
   res.json({ success: true, data: rows, pagination: { page: +page, limit: +limit, total } });
 });
 
 // Get single sale with items
 router.get('/:id', (req, res) => {
   const db = getDB();
-  const sale = db.prepare(`SELECT s.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, u.name as cashier_name FROM sales s LEFT JOIN customers c ON s.customer_id=c.id JOIN users u ON s.user_id=u.id WHERE s.id=?`).get(req.params.id);
+  const sale = db.prepare(`SELECT s.*, COALESCE(c.name, s.walkin_customer_name) as customer_name, c.phone as customer_phone, c.address as customer_address, u.name as cashier_name FROM sales s LEFT JOIN customers c ON s.customer_id=c.id JOIN users u ON s.user_id=u.id WHERE s.id=?`).get(req.params.id);
   if (!sale) return res.status(404).json({ success: false, error: 'Not found' });
   const items = db.prepare(`SELECT * FROM sale_items WHERE sale_id=?`).all(req.params.id);
   const business = db.prepare(`SELECT * FROM business_settings WHERE id=1`).get();

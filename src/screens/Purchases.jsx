@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ShoppingBag, Plus, Eye, CheckCircle2 } from 'lucide-react';
+import { ShoppingBag, Plus, Eye, CheckCircle2, DollarSign } from 'lucide-react';
 import api from '../utils/api';
 import { PKR, PKR_SHORT, fmtDate } from '../utils/format';
 import { Badge, Btn, Modal, Input, Select, StatCard, Table, Tr, Td, PageHeader, Spinner, EmptyState, Alert } from '../components/shared/UI';
@@ -21,6 +21,42 @@ export default function Purchases() {
   const [notes, setNotes] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().split('T')[0]);
   const [items, setItems] = useState([{ product_id: '', qty: '', unit_cost: '', sale_price: '' }]);
+
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [recordAmount, setRecordAmount] = useState('');
+  const [recordMethod, setRecordMethod] = useState('cash');
+  const [recordRef, setRecordRef] = useState('');
+  const [recordNotes, setRecordNotes] = useState('');
+  const [paying, setPaying] = useState(false);
+
+  const openRecordPayment = (po) => {
+    setRecordAmount(po.due_amount.toString());
+    setRecordMethod('cash');
+    setRecordRef('');
+    setRecordNotes('');
+    setShowPayModal(true);
+  };
+
+  const submitPayment = async () => {
+    if (!recordAmount || +recordAmount <= 0) { toast.error('Enter valid amount'); return; }
+    if (+recordAmount > viewing.due_amount) { toast.error(`Amount exceeds due amount of ${PKR(viewing.due_amount)}`); return; }
+    setPaying(true);
+    try {
+      await api.post(`/purchases/${viewing.id}/payment`, {
+        amount: +recordAmount,
+        payment_method: recordMethod,
+        reference: recordRef || null,
+        notes: recordNotes || null
+      });
+      toast.success('Payment recorded!');
+      setShowPayModal(false);
+      await viewPO(viewing.id);
+      load();
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Failed to record payment');
+    }
+    setPaying(false);
+  };
 
   const load = async () => {
     setLoading(true);
@@ -148,7 +184,70 @@ export default function Purchases() {
             <div className="flex justify-between items-center bg-muted/50 rounded-xl p-4">
               <span className="font-semibold">Total: {PKR(viewing.total_amount)}</span>
               <span className="text-emerald-600 font-semibold">Paid: {PKR(viewing.paid_amount)}</span>
-              {viewing.due_amount > 0 && <span className="text-red-600 font-semibold">Due: {PKR(viewing.due_amount)}</span>}
+              <div className="flex items-center gap-3">
+                {viewing.due_amount > 0 ? (
+                  <>
+                    <span className="text-red-600 font-semibold">Due: {PKR(viewing.due_amount)}</span>
+                    <Btn size="sm" variant="success" onClick={() => openRecordPayment(viewing)}>Record Payment</Btn>
+                  </>
+                ) : (
+                  <span className="text-emerald-600 font-semibold flex items-center gap-1">✓ Fully Paid</span>
+                )}
+              </div>
+            </div>
+
+            {viewing.payments && viewing.payments.length > 0 && (
+              <div className="space-y-2 mt-4">
+                <h4 className="text-xs font-semibold text-muted-foreground uppercase">Payment History</h4>
+                <div className="border border-border rounded-xl overflow-hidden text-xs">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="bg-muted/50 border-b border-border text-[10px] text-muted-foreground uppercase font-semibold">
+                        <th className="text-left p-2.5">Date</th>
+                        <th className="text-left p-2.5">Paid By</th>
+                        <th className="text-left p-2.5">Method</th>
+                        <th className="text-left p-2.5">Reference</th>
+                        <th className="text-right p-2.5">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {viewing.payments.map((p, idx) => (
+                        <tr key={idx} className="hover:bg-muted/20">
+                          <td className="p-2.5 text-muted-foreground">{fmtDate(p.payment_date)}</td>
+                          <td className="p-2.5">{p.paid_by}</td>
+                          <td className="p-2.5 capitalize">{p.payment_method}</td>
+                          <td className="p-2.5 text-muted-foreground">{p.reference || '—'}</td>
+                          <td className="p-2.5 text-right font-bold text-emerald-600">{PKR(p.amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={showPayModal} onClose={() => !paying && setShowPayModal(false)} title="Record Purchase Payment" size="sm">
+        {viewing && (
+          <div className="space-y-4">
+            <div className="bg-muted/50 rounded-xl p-4">
+              <p className="text-sm font-bold text-foreground">{viewing.supplier_name}</p>
+              <p className="text-xs text-muted-foreground font-mono">PO: {viewing.purchase_number}</p>
+              <div className="flex gap-4 mt-3">
+                <div><p className="text-xs text-muted-foreground">Total</p><p className="text-sm font-bold">{PKR(viewing.total_amount)}</p></div>
+                <div><p className="text-xs text-muted-foreground">Paid</p><p className="text-sm font-bold text-emerald-600">{PKR(viewing.paid_amount)}</p></div>
+                <div><p className="text-xs text-muted-foreground">Due</p><p className="text-sm font-bold text-red-600">{PKR(viewing.due_amount)}</p></div>
+              </div>
+            </div>
+            <Input label="Payment Amount (Rs.) *" type="number" value={recordAmount} onChange={setRecordAmount} placeholder={viewing.due_amount.toString()}/>
+            <Select label="Payment Method *" options={[{value:'cash',label:'Cash'},{value:'bank',label:'Bank Transfer'},{value:'easypaisa',label:'Easypaisa'},{value:'jazzcash',label:'JazzCash'}]} value={recordMethod} onChange={setRecordMethod}/>
+            <Input label="Transaction Reference (Optional)" placeholder="TRN ID or check number" value={recordRef} onChange={setRecordRef}/>
+            <Input label="Notes (Optional)" placeholder="Any payment notes..." value={recordNotes} onChange={setRecordNotes} rows={2}/>
+            <div className="flex gap-3 pt-2">
+              <Btn variant="ghost" onClick={() => setShowPayModal(false)} className="flex-1" disabled={paying}>Cancel</Btn>
+              <Btn variant="success" className="flex-1" icon={DollarSign} loading={paying} onClick={submitPayment}>Record Payment</Btn>
             </div>
           </div>
         )}

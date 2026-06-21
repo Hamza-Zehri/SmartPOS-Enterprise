@@ -1,6 +1,9 @@
+// electron/preload.js
 const { contextBridge, ipcRenderer } = require('electron');
 
+// Expose a unified API object to the renderer process
 contextBridge.exposeInMainWorld('electronAPI', {
+  // General utilities
   getApiPort: () => ipcRenderer.invoke('get-api-port'),
   openFileDialog: (options) => ipcRenderer.invoke('open-file-dialog', options),
   saveFileDialog: (options) => ipcRenderer.invoke('save-file-dialog', options),
@@ -16,4 +19,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   restartApp: () => ipcRenderer.invoke('restart-app'),
   toggleFullScreen: () => ipcRenderer.invoke('toggle-fullscreen'),
   isFullScreen: () => ipcRenderer.invoke('is-fullscreen'),
+  // License APIs
+  isLicensed: () => ipcRenderer.invoke('license:is-verified'),
+  activateLicense: (key) => ipcRenderer.invoke('license:activate', key),
+  // Hotkey APIs
+  getHotkeys: () => ipcRenderer.invoke('hotkeys:get'),
+  setHotkeys: (map) => ipcRenderer.invoke('hotkeys:set', map),
+  // IPC listeners for hotkey events
+  onHotkey: (callback) => ipcRenderer.on('hotkey', (event, action) => callback(event, action)),
+  removeHotkeyListener: (callback) => ipcRenderer.removeListener('hotkey', callback)
 });

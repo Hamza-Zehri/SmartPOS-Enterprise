@@ -4,6 +4,9 @@ const { startServer, stopServer } = require('./server');
 const { closeDB } = require('./database/db');
 const { createBackup, listBackups } = require('./services/backup');
 const cron = require('node-cron');
+// License service
+const { verifyLicense, loadLicense, saveLicense } = require('./services/license');
+const { getHotkeys, setHotkeys, registerAll, unregisterAll } = require('./services/hotkeys');
 
 let mainWindow = null;
 let apiPort = 4321;
@@ -76,6 +79,22 @@ app.on('window-all-closed', () => {
 // ─── IPC Handlers ─────────────────────────────────────────────────────────────
 ipcMain.handle('get-api-port', () => apiPort);
 
+// License verification IPC
+ipcMain.handle('license:is-verified', async () => {
+  const stored = loadLicense();
+  return stored && verifyLicense(stored);
+});
+
+ipcMain.handle('license:activate', async (event, licenceKey) => {
+   // Trim whitespace from the input key
+   const cleanKey = (licenceKey || '').trim();
+   if (verifyLicense(cleanKey)) {
+     saveLicense(cleanKey);
+     return { success: true };
+   }
+   return { success: false, error: 'Invalid licence or not for this machine.' };
+});
+
 ipcMain.handle('open-file-dialog', async (event, options) => {
   const result = await dialog.showOpenDialog(mainWindow, options || {
     properties: ['openFile'],
@@ -128,19 +147,41 @@ ipcMain.handle('open-whatsapp', async (event, { phone, message }) => {
 });
 
 ipcMain.handle('print-receipt', async (event, { html, silent }) => {
-  const printWindow = new BrowserWindow({ 
-    width: 360, 
-    height: 600, 
-    show: !silent, 
-    title: 'Print Receipt',
-    webPreferences: { nodeIntegration: false } 
+  return new Promise((resolve, reject) => {
+    let printWindow = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true
+      }
+    });
+
+    printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+
+    printWindow.webContents.on('did-finish-load', () => {
+      printWindow.webContents.print({
+        silent: silent !== undefined ? !!silent : false,
+        printBackground: true,
+        margins: {
+          marginType: 'none'
+        }
+      }, (success, errorType) => {
+        printWindow.destroy();
+        printWindow = null;
+        if (!success) {
+          reject(new Error(errorType || 'Printing cancelled or failed'));
+        } else {
+          resolve(true);
+        }
+      });
+    });
+
+    printWindow.webContents.on('did-fail-load', (e) => {
+      printWindow.destroy();
+      printWindow = null;
+      reject(new Error('Failed to load receipt HTML in printer window'));
+    });
   });
-  await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-  await new Promise(r => setTimeout(r, 500));
-  printWindow.webContents.print({ silent: silent || false, printBackground: true }, (success) => {
-    printWindow.close();
-  });
-  return { success: true };
 });
 
 ipcMain.handle('get-app-version', () => app.getVersion());

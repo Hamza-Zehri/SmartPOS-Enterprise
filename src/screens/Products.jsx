@@ -8,14 +8,14 @@ import toast from 'react-hot-toast';
 
 const UNITS = [{value:'Pcs',label:'Pieces'},{value:'Kg',label:'Kilogram'},{value:'Ltr',label:'Litre'},{value:'Box',label:'Box'},{value:'Set',label:'Set'},{value:'Dozen',label:'Dozen'},{value:'Meter',label:'Meter'}];
 const GST_RATES = [{value:'0',label:'0% (Exempt)'},{value:'5',label:'5%'},{value:'10',label:'10%'},{value:'17',label:'17% (Standard)'},{value:'25',label:'25%'}];
-const EMPTY_FORM = { name:'', sku:'', barcode:'', category_id:'', description:'', sale_price:'', cost_price:'', tax_rate:'17', unit:'Pcs', min_stock:'5', current_stock:'0', warranty_months:'0' };
+const EMPTY_FORM = { name:'', sku:'', barcode:'', category_id:'', description:'', sale_price:'', price_editable:0, cost_price:'', tax_rate:'17', unit:'Pcs', min_stock:'5', current_stock:'0', warranty_months:'0' };
 
 // ─── CSV Template columns ─────────────────────────────────────────────────────
-const CSV_COLUMNS = ['name','sku','barcode','category','description','cost_price','sale_price','tax_rate','unit','current_stock','min_stock','warranty_months'];
+const CSV_COLUMNS = ['name','sku','barcode','category','description','cost_price','sale_price','price_editable','tax_rate','unit','current_stock','min_stock','warranty_months'];
 const CSV_SAMPLE_ROWS = [
-  ['Samsung Galaxy A54','SGA54','6934177777093','Electronics','Samsung Galaxy A54 5G Smartphone','42000','48000','17','Pcs','10','3','12'],
-  ['Coca Cola 500ml','CC500','','Beverages','Coca Cola cold drink 500ml','60','80','0','Pcs','100','20','0'],
-  ['Basmati Rice 5kg','RICE5KG','','Grocery','Super Kernel Basmati Rice','1200','1500','0','Kg','50','10','0'],
+  ['Samsung Galaxy A54','SGA54','6934177777093','Electronics','Samsung Galaxy A54 5G Smartphone','42000','48000','0','17','Pcs','10','3','12'],
+  ['Coca Cola 500ml','CC500','','Beverages','Coca Cola cold drink 500ml','60','80','0','0','Pcs','100','20','0'],
+  ['Basmati Rice 5kg','RICE5KG','','Grocery','Super Kernel Basmati Rice','1200','1500','1','0','Kg','50','10','0'],
 ];
 
 function downloadCSV(filename, rows) {
@@ -68,7 +68,7 @@ export default function Products() {
 
   const openAdd = () => { setForm(EMPTY_FORM); setEditing(null); setFormImage(null); setShowAdd(true); };
   const openEdit = (p) => {
-    setForm({ name:p.name, sku:p.sku, barcode:p.barcode||'', category_id:p.category_id?.toString()||'', description:p.description||'', sale_price:p.sale_price, cost_price:p.cost_price, tax_rate:p.tax_rate?.toString()||'0', unit:p.unit||'Pcs', min_stock:p.min_stock, current_stock:p.current_stock, warranty_months:p.warranty_months||0 });
+    setForm({ name:p.name, sku:p.sku, barcode:p.barcode||'', category_id:p.category_id?.toString()||'', description:p.description||'', sale_price:p.sale_price, price_editable:+(p.price_editable||0), cost_price:p.cost_price, tax_rate:p.tax_rate?.toString()||'0', unit:p.unit||'Pcs', min_stock:p.min_stock, current_stock:p.current_stock, warranty_months:p.warranty_months||0 });
     setFormImage(p.image_path ? { preview: `http://127.0.0.1:4321${p.image_path}`, localPath: null } : null);
     setEditing(p);
     setShowAdd(true);
@@ -127,7 +127,7 @@ export default function Products() {
         const uploaded = await uploadImage();
         if (uploaded) image_path = uploaded;
       }
-      const payload = { ...form, sale_price: +form.sale_price, cost_price: +form.cost_price||0, tax_rate: +form.tax_rate||0, min_stock: +form.min_stock||5, current_stock: +form.current_stock||0, warranty_months: +form.warranty_months||0, category_id: form.category_id||null, barcode: form.barcode||null, image_path };
+      const payload = { ...form, sale_price: +form.sale_price, price_editable: form.price_editable ? 1 : 0, cost_price: +form.cost_price||0, tax_rate: +form.tax_rate||0, min_stock: +form.min_stock||5, current_stock: +form.current_stock||0, warranty_months: +form.warranty_months||0, category_id: form.category_id||null, barcode: form.barcode||null, image_path };
       if (editing) await api.put(`/products/${editing.id}`, payload);
       else await api.post('/products', payload);
       toast.success(editing ? 'Product updated' : 'Product created');
@@ -151,7 +151,7 @@ export default function Products() {
     if (!products.length) { toast.error('No products to export'); return; }
     const rows = [CSV_COLUMNS, ...products.map(p => [
       p.name, p.sku, p.barcode||'', p.category_name||'', p.description||'',
-      p.cost_price, p.sale_price, p.tax_rate, p.unit, p.current_stock, p.min_stock, p.warranty_months||0
+      p.cost_price, p.sale_price, +(p.price_editable||0), p.tax_rate, p.unit, p.current_stock, p.min_stock, p.warranty_months||0
     ])];
     downloadCSV(`SmartPOS_Products_${new Date().toISOString().slice(0,10)}.csv`, rows);
     toast.success(`Exported ${products.length} products`);
@@ -181,10 +181,12 @@ export default function Products() {
           const name = (row.name || row.Name || '').trim();
           const sku = (row.sku || row.SKU || '').trim();
           const sale_price = parseFloat(row.sale_price || row['Sale Price'] || 0);
+          const priceEditableRaw = row.price_editable === undefined ? '' : String(row.price_editable).trim();
           if (!name) errs.push(`Row ${rowNum}: "name" is required`);
           if (!sku) errs.push(`Row ${rowNum}: "sku" is required`);
           if (!sale_price) errs.push(`Row ${rowNum}: "sale_price" must be > 0`);
-          if (name && sku && sale_price) {
+          if (priceEditableRaw !== '1' && priceEditableRaw !== '0') errs.push(`Row ${rowNum}: price_editable must be 1 or 0`);
+          if (name && sku && sale_price && (priceEditableRaw === '1' || priceEditableRaw === '0')) {
             validated.push({
               _rowNum: rowNum,
               name,
@@ -194,6 +196,7 @@ export default function Products() {
               description: (row.description || '').trim() || null,
               cost_price: parseFloat(row.cost_price || 0) || 0,
               sale_price,
+              price_editable: parseInt(priceEditableRaw, 10),
               tax_rate: parseFloat(row.tax_rate ?? 17) || 0,
               unit: (row.unit || 'Pcs').trim(),
               current_stock: parseInt(row.current_stock || 0) || 0,
@@ -231,6 +234,7 @@ export default function Products() {
           tax_rate: row.tax_rate, unit: row.unit,
           current_stock: row.current_stock, min_stock: row.min_stock,
           warranty_months: row.warranty_months,
+          price_editable: row.price_editable,
         });
         success++;
       } catch(e) {
@@ -358,6 +362,10 @@ export default function Products() {
           <Select label="Unit" options={UNITS} value={form.unit} onChange={f('unit')}/>
           <Input label="Cost Price (Rs.)" type="number" placeholder="0" value={form.cost_price} onChange={f('cost_price')} required/>
           <Input label="Sale Price (Rs.)" type="number" placeholder="0" value={form.sale_price} onChange={f('sale_price')} required/>
+          <label className="flex items-center gap-2 cursor-pointer self-end pb-2">
+            <input type="checkbox" checked={!!form.price_editable} onChange={e => f('price_editable')(e.target.checked ? 1 : 0)} className="w-4 h-4 rounded accent-blue-600"/>
+            <span className="text-xs font-medium text-foreground">Price Editable</span>
+          </label>
           <Input label="Current Stock" type="number" placeholder="0" value={form.current_stock} onChange={f('current_stock')}/>
           <Input label="Min Stock Alert" type="number" placeholder="5" value={form.min_stock} onChange={f('min_stock')}/>
           <Select label="GST Rate" options={GST_RATES} value={form.tax_rate} onChange={f('tax_rate')}/>
@@ -385,6 +393,7 @@ export default function Products() {
                 <div className="flex gap-2 mt-2">
                   <Badge variant={viewing.current_stock<=0?'danger':viewing.current_stock<=viewing.min_stock?'warning':'success'}>{viewing.current_stock} {viewing.unit}</Badge>
                   <Badge variant="secondary">GST {viewing.tax_rate}%</Badge>
+                  {viewing.price_editable === 1 && <Badge variant="info">Price Editable</Badge>}
                 </div>
               </div>
             </div>

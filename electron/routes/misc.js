@@ -77,7 +77,40 @@ router.get('/purchases/:id', (req, res) => {
   const p = db.prepare(`SELECT p.*, s.name as supplier_name FROM purchases p JOIN suppliers s ON p.supplier_id=s.id WHERE p.id=?`).get(req.params.id);
   if (!p) return res.status(404).json({ success: false, error: 'Not found' });
   const items = db.prepare(`SELECT pi.*, pr.name as product_name, pr.sku FROM purchase_items pi JOIN products pr ON pi.product_id=pr.id WHERE pi.purchase_id=?`).all(req.params.id);
-  res.json({ success: true, data: { ...p, items } });
+  const payments = db.prepare(`SELECT pp.*, u.name as paid_by FROM purchase_payments pp JOIN users u ON pp.user_id=u.id WHERE pp.purchase_id=? ORDER BY pp.payment_date DESC`).all(req.params.id);
+  res.json({ success: true, data: { ...p, items, payments } });
+});
+
+router.post('/purchases/:id/payment', requirePermission('purchases.create'), (req, res) => {
+  const db = getDB();
+  const purchase = db.prepare(`SELECT * FROM purchases WHERE id=?`).get(req.params.id);
+  if (!purchase) return res.status(404).json({ success: false, error: 'Purchase not found' });
+  if (purchase.due_amount <= 0) return res.status(400).json({ success: false, error: 'Purchase is already fully paid' });
+  
+  const { amount, payment_method, reference, notes } = req.body;
+  if (!amount || +amount <= 0) return res.status(400).json({ success: false, error: 'Valid amount required' });
+  if (+amount > purchase.due_amount) return res.status(400).json({ success: false, error: `Amount exceeds outstanding balance of Rs.${purchase.due_amount}` });
+
+  const pay = db.transaction(() => {
+    db.prepare(`INSERT INTO purchase_payments (purchase_id, user_id, amount, payment_method, reference, notes, payment_date) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`)
+      .run(purchase.id, req.user.id, +amount, payment_method || 'cash', reference || null, notes || null);
+      
+    const newPaid = purchase.paid_amount + +amount;
+    const newDue = purchase.due_amount - +amount;
+    const newStatus = newDue <= 0 ? 'received' : 'partial';
+    
+    db.prepare(`UPDATE purchases SET paid_amount=?, due_amount=?, status=? WHERE id=?`)
+      .run(newPaid, newDue, newStatus, purchase.id);
+      
+    db.prepare(`UPDATE suppliers SET outstanding_balance=outstanding_balance-? WHERE id=?`)
+      .run(+amount, purchase.supplier_id);
+      
+    return { newPaid, newDue, newStatus };
+  });
+
+  const result = pay();
+  auditLog(db, req.user.id, 'PURCHASE_PAYMENT', 'purchase', purchase.id, `Purchase payment: Rs.${amount} for purchase order #${purchase.purchase_number}`);
+  res.json({ success: true, data: { ...result, purchase_id: purchase.id, amount_paid: +amount } });
 });
 router.post('/purchases', requirePermission('purchases.create'), (req, res) => {
   const db = getDB();
