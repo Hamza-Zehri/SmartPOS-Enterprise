@@ -116,11 +116,16 @@ router.get('/me', authMiddleware, (req, res) => {
 router.post('/change-password', authMiddleware, (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!currentPassword || !newPassword) return res.status(400).json({ success: false, error: 'Both passwords required' });
-  if (newPassword.length < 6) return res.status(400).json({ success: false, error: 'Password must be at least 6 characters' });
+  const weakPasswords = ['admin123', 'password', 'password123', '12345678', 'qwerty123'];
+  if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword) || /\s/.test(newPassword) || weakPasswords.includes(newPassword.toLowerCase())) {
+    return res.status(400).json({ success: false, error: 'Password must be at least 8 characters and include letters and numbers' });
+  }
 
   const db = getDB();
   const user = db.prepare(`SELECT * FROM users WHERE id=?`).get(req.user.id);
-  if (!bcrypt.compareSync(currentPassword, user.password_hash)) return res.status(401).json({ success: false, error: 'Current password incorrect' });
+  if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+  if (!bcrypt.compareSync(currentPassword, user.password_hash)) return res.status(400).json({ success: false, error: 'Current password incorrect' });
+  if (bcrypt.compareSync(newPassword, user.password_hash)) return res.status(400).json({ success: false, error: 'New password must be different from current password' });
 
   const hash = bcrypt.hashSync(newPassword, 10);
   db.prepare(`UPDATE users SET password_hash=?, updated_at=datetime('now') WHERE id=?`).run(hash, req.user.id);

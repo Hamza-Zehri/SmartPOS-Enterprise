@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Building2, Printer, FileText, Globe, Shield, Database, MessageSquare, CreditCard, Check, Camera, RefreshCw } from 'lucide-react';
+import { Building2, Printer, FileText, Globe, Shield, Database, MessageSquare, CreditCard, Check, Camera, RefreshCw, Lock } from 'lucide-react';
 import api from '../utils/api';
 import { Input, Select, Btn, Toggle, PageHeader, Alert, cn } from '../components/shared/UI';
 import useSettingsStore from '../store/settingsStore';
@@ -23,6 +23,8 @@ export default function AppSettings() {
   const [settings, setSettings] = useState(null);
   const [saving, setSaving] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const { dark, setDark } = useSettingsStore();
   const logoInputRef = useRef(null);
 
@@ -44,6 +46,32 @@ export default function AppSettings() {
 
   const f = k => v => setSettings(s => ({ ...s, [k]: v }));
   const saveBtn = (keys) => <Btn loading={saving} onClick={() => save(Object.fromEntries(keys.map(k => [k, settings[k]])))} icon={Check}>Save Changes</Btn>;
+  const pf = k => v => setPasswordForm(s => ({ ...s, [k]: v }));
+
+  const isWeakPassword = (value) => {
+    const common = ['admin123', 'password', 'password123', '12345678', 'qwerty123'];
+    return value.length < 8 || !/[A-Za-z]/.test(value) || !/\d/.test(value) || /\s/.test(value) || common.includes(value.toLowerCase());
+  };
+
+  const changePassword = async () => {
+    const currentPassword = passwordForm.currentPassword.trim();
+    const newPassword = passwordForm.newPassword.trim();
+    const confirmPassword = passwordForm.confirmPassword.trim();
+    if (!currentPassword || !newPassword || !confirmPassword) { toast.error('All password fields are required'); return; }
+    if (isWeakPassword(newPassword)) { toast.error('New password must be at least 8 characters and include letters and numbers'); return; }
+    if (newPassword !== confirmPassword) { toast.error('New password and confirmation do not match'); return; }
+    if (currentPassword === newPassword) { toast.error('New password must be different from current password'); return; }
+
+    setChangingPassword(true);
+    try {
+      await api.post('/auth/change-password', { currentPassword, newPassword });
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      toast.success('Password changed successfully');
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Failed to change password');
+    }
+    setChangingPassword(false);
+  };
 
   // ── Logo Upload ───────────────────────────────────────────────────────────
   const pickLogo = async () => {
@@ -190,6 +218,19 @@ export default function AppSettings() {
                 <Input label="Return Window (days)" type="number" value={settings.return_days_limit||30} onChange={f('return_days_limit')}/>
               </div>
               {saveBtn(['require_pin_refund','require_pin_discount','max_discount_pct','session_timeout','return_days_limit'])}
+
+              <div className="pt-4 border-t border-border space-y-4">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Change Password</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Update the password used to sign in to this account</p>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <Input label="Current Password" type="password" value={passwordForm.currentPassword} onChange={pf('currentPassword')} icon={Lock}/>
+                  <Input label="New Password" type="password" value={passwordForm.newPassword} onChange={pf('newPassword')} icon={Lock}/>
+                  <Input label="Confirm New Password" type="password" value={passwordForm.confirmPassword} onChange={pf('confirmPassword')} icon={Lock} className="col-span-2"/>
+                </div>
+                <Btn loading={changingPassword} onClick={changePassword} icon={Check}>Change Password</Btn>
+              </div>
             </div>
           )}
 

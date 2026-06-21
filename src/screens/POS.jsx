@@ -136,7 +136,7 @@ export default function POS() {
     if (q.length < 2) { setCreditResults([]); return; }
     setCreditSearching(true);
     try {
-      const r = await api.get(`/customers/search?q=${encodeURIComponent(q)}`);
+      const r = await api.get(`/customers/search?q=${encodeURIComponent(q)}&limit=100`);
       setCreditResults(r.data.data || []);
     } catch {}
     setCreditSearching(false);
@@ -705,14 +705,16 @@ export default function POS() {
 
                 {/* Search mode */}
                 {creditMode === 'search' && !creditCustomer && (
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
-                    <input value={creditSearch} onChange={e => searchCreditCustomer(e.target.value)}
-                      placeholder="Search by name or phone..."
-                      className="w-full bg-input-background border border-border rounded-xl pl-10 pr-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"/>
-                    {creditSearching && <div className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"/>}
+                  <div>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"/>
+                      <input value={creditSearch} onChange={e => searchCreditCustomer(e.target.value)}
+                        placeholder="Search by name or phone..."
+                        className="w-full bg-input-background border border-border rounded-xl pl-10 pr-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"/>
+                      {creditSearching && <div className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"/>}
+                    </div>
                     {creditResults.length > 0 && (
-                      <div className="absolute top-full left-0 right-0 bg-card border border-border rounded-xl shadow-xl z-20 mt-1 max-h-44 overflow-y-auto">
+                      <div className="bg-card border border-border rounded-xl shadow-xl mt-1 max-h-64 overflow-y-auto overscroll-contain">
                         {creditResults.map(c => (
                           <button key={c.id} onClick={() => selectCreditCustomer(c)}
                             className="w-full flex items-center gap-3 p-3 hover:bg-muted text-left transition-colors border-b border-border last:border-0">
@@ -722,7 +724,7 @@ export default function POS() {
                             <div className="flex-1 min-w-0">
                               <p className="text-sm font-semibold text-foreground">{c.name}</p>
                               <p className="text-xs text-muted-foreground">{c.phone} {c.cnic && `· CNIC: ${c.cnic}`}</p>
-                              {c.loan_balance > 0 && <p className="text-xs text-red-500">Balance: {PKR(c.loan_balance)}</p>}
+                              <p className="text-xs text-muted-foreground">Limit: {PKR(c.loan_limit || 0)} {Number(c.loan_balance || 0) > 0 && <span className="text-red-500">· Balance: {PKR(c.loan_balance)}</span>}</p>
                             </div>
                             <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0"/>
                           </button>

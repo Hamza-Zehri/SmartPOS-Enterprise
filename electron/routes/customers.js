@@ -18,9 +18,10 @@ router.get('/', (req, res) => {
 
 router.get('/search', (req, res) => {
   const db = getDB();
-  const { q } = req.query;
+  const { q, limit = 10 } = req.query;
   if (!q) return res.json({ success: true, data: [] });
-  const rows = db.prepare(`SELECT c.*, COALESCE((SELECT SUM(remaining_amount) FROM customer_loans WHERE customer_id=c.id AND status='active'),0) as loan_balance FROM customers c WHERE (c.name LIKE ? OR c.phone LIKE ?) AND c.deleted_at IS NULL AND c.is_active=1 LIMIT 10`).all(`%${q}%`,`%${q}%`);
+  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
+  const rows = db.prepare(`SELECT c.*, COALESCE((SELECT SUM(remaining_amount) FROM customer_loans WHERE customer_id=c.id AND status='active'),0) as loan_balance FROM customers c WHERE (c.name LIKE ? OR c.phone LIKE ? OR c.cnic LIKE ?) AND c.deleted_at IS NULL AND c.is_active=1 ORDER BY c.name LIMIT ?`).all(`%${q}%`,`%${q}%`,`%${q}%`, safeLimit);
   res.json({ success: true, data: rows });
 });
 
