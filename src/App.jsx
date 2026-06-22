@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense, lazy } from 'react';
+import { useState, useEffect, Suspense, lazy, useCallback } from 'react';
 import useAuthStore from './store/authStore';
 import useSettingsStore from './store/settingsStore';
 import { Spinner } from './components/shared/UI';
@@ -14,6 +14,24 @@ export default function App() {
   const { isAuthenticated } = useAuthStore();
   const { init, setDark, dark } = useSettingsStore();
   const [licensed, setLicensed] = useState(undefined);
+
+  const isSetupComplete = async () => {
+    if (localStorage.getItem('smartpos_setup_done') === 'true') return true;
+
+    try {
+      if (await window.electronAPI?.isSetupComplete?.()) {
+        localStorage.setItem('smartpos_setup_done', 'true');
+        return true;
+      }
+    } catch {}
+
+    return false;
+  };
+
+  const handleSplashDone = useCallback(async () => {
+    const setupDone = await isSetupComplete();
+    setScreen(setupDone ? 'login' : 'setup');
+  }, []);
 
   useEffect(() => {
     init();
@@ -38,12 +56,10 @@ export default function App() {
   return (
     <div className={dark ? 'dark' : ''}>
       <Suspense fallback={<div className="fixed inset-0 bg-slate-900 flex items-center justify-center"><Spinner size="lg" /></div>}>
-        {screen === 'splash' && <SplashScreen onDone={() => {
-          const setupDone = localStorage.getItem('smartpos_setup_done');
-          setScreen(setupDone ? 'login' : 'setup');
-        }} />}
-        {screen === 'setup' && <SetupWizard onDone={() => {
+        {screen === 'splash' && <SplashScreen onDone={handleSplashDone} />}
+        {screen === 'setup' && <SetupWizard onDone={async () => {
           localStorage.setItem('smartpos_setup_done', 'true');
+          await window.electronAPI?.markSetupComplete?.();
           setScreen('login');
         }} />}
         {screen === 'login' && <LoginScreen onLogin={() => setScreen('app')} />}

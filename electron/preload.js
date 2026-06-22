@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // License APIs
   isLicensed: () => ipcRenderer.invoke('license:is-verified'),
   activateLicense: (key) => ipcRenderer.invoke('license:activate', key),
+  isSetupComplete: () => ipcRenderer.invoke('setup:is-complete'),
+  markSetupComplete: () => ipcRenderer.invoke('setup:mark-complete'),
   // Hotkey APIs
   getHotkeys: () => ipcRenderer.invoke('hotkeys:get'),
   setHotkeys: (map) => ipcRenderer.invoke('hotkeys:set', map),

@@ -1,7 +1,8 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { startServer, stopServer } = require('./server');
-const { closeDB } = require('./database/db');
+const { closeDB, getDB } = require('./database/db');
 const { createBackup, listBackups } = require('./services/backup');
 const cron = require('node-cron');
 // License service
@@ -187,6 +188,28 @@ ipcMain.handle('print-receipt', async (event, { html, silent }) => {
 ipcMain.handle('get-app-version', () => app.getVersion());
 ipcMain.handle('get-user-data-path', () => app.getPath('userData'));
 ipcMain.handle('get-documents-path', () => app.getPath('documents'));
+
+const SETUP_STATE_PATH = path.join(app.getPath('userData'), 'setup-state.json');
+
+ipcMain.handle('setup:is-complete', () => {
+  try {
+    const state = JSON.parse(fs.readFileSync(SETUP_STATE_PATH, 'utf8'));
+    return state && state.done === true;
+  } catch (_) {}
+
+  try {
+    const settings = getDB().prepare(`SELECT name FROM business_settings WHERE id=1`).get();
+    return !!(settings && settings.name && settings.name !== 'My Store');
+  } catch (_) {
+    return false;
+  }
+});
+
+ipcMain.handle('setup:mark-complete', () => {
+  fs.mkdirSync(path.dirname(SETUP_STATE_PATH), { recursive: true });
+  fs.writeFileSync(SETUP_STATE_PATH, JSON.stringify({ done: true, completedAt: new Date().toISOString() }, null, 2), 'utf8');
+  return true;
+});
 
 ipcMain.handle('restart-app', () => {
   app.relaunch();

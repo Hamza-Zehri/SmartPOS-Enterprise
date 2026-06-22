@@ -1,16 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Store } from 'lucide-react';
 
 export default function SplashScreen({ onDone }) {
   const [progress, setProgress] = useState(0);
   const [step, setStep] = useState('Starting SmartPOS...');
+  const doneRef = useRef(false);
 
   useEffect(() => {
     const steps = ['Initializing database...', 'Loading modules...', 'Applying Pakistan locale...', 'Almost ready...'];
     let p = 0;
     const t = setInterval(() => {
       p += Math.random() * 3 + 1;
-      if (p >= 100) { p = 100; clearInterval(t); setTimeout(onDone, 400); }
+      if (p >= 100) {
+        p = 100;
+        clearInterval(t);
+        if (!doneRef.current) {
+          doneRef.current = true;
+          setTimeout(onDone, 400);
+        }
+      }
       setProgress(p);
       setStep(steps[Math.min(3, Math.floor(p / 25))]);
     }, 40);

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Package, AlertTriangle, ArrowUpRight, ArrowDownRight, Plus, RefreshCw, ShoppingBag } from 'lucide-react';
 import api from '../utils/api';
 import { PKR, PKR_SHORT } from '../utils/format';
-import { Badge, Btn, Modal, Input, Select, StatCard, Table, Tr, Td, Spinner, EmptyState, Alert, PageHeader, cn } from '../components/shared/UI';
+import { Badge, Btn, Modal, Input, Select, StatCard, Table, Tr, Td, Spinner, EmptyState, Alert, PageHeader, SearchInput, cn } from '../components/shared/UI';
 import toast from 'react-hot-toast';
 
 export default function Inventory() {
@@ -10,7 +10,9 @@ export default function Inventory() {
   const [movements, setMovements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('overview');
+  const [search, setSearch] = useState('');
   const [showAdjust, setShowAdjust] = useState(false);
+  const [adjustSearch, setAdjustSearch] = useState('');
   const [adjProduct, setAdjProduct] = useState('');
   const [adjType, setAdjType] = useState('add');
   const [adjQty, setAdjQty] = useState('');
@@ -35,15 +37,36 @@ export default function Inventory() {
     try {
       await api.post('/products/stock-adjust', { product_id: +adjProduct, type: adjType, qty: +adjQty, reason: adjReason, notes: adjNotes });
       toast.success('Stock adjusted successfully');
-      setShowAdjust(false); setAdjProduct(''); setAdjQty(''); setAdjNotes('');
+      setShowAdjust(false); setAdjustSearch(''); setAdjProduct(''); setAdjQty(''); setAdjNotes('');
       load();
     } catch(e) { toast.error(e.response?.data?.error || 'Failed'); }
     setSaving(false);
   };
 
+  const closeAdjust = () => {
+    if (saving) return;
+    setShowAdjust(false);
+    setAdjustSearch('');
+  };
+
+  const matchesSearch = (product, term) => {
+    const q = term.trim().toLowerCase();
+    if (!q) return true;
+    return [product.name, product.sku, product.barcode, product.category_name]
+      .filter(Boolean)
+      .some(value => value.toString().toLowerCase().includes(q));
+  };
+
   const lowStock = products.filter(p => p.current_stock <= p.min_stock && p.current_stock > 0);
   const outOfStock = products.filter(p => p.current_stock <= 0);
   const totalValue = products.reduce((s, p) => s + p.current_stock * p.cost_price, 0);
+  const tabProducts = tab === 'low-stock' ? lowStock : tab === 'out-of-stock' ? outOfStock : products;
+  const filteredProducts = tabProducts.filter(p => matchesSearch(p, search));
+  const selectedAdjustProduct = products.find(p => p.id.toString() === adjProduct);
+  const filteredAdjustProducts = products.filter(p => matchesSearch(p, adjustSearch));
+  const adjustProducts = selectedAdjustProduct && !filteredAdjustProducts.some(p => p.id === selectedAdjustProduct.id)
+    ? [selectedAdjustProduct, ...filteredAdjustProducts]
+    : filteredAdjustProducts;
 
   return (
     <div className="p-6 space-y-5">
@@ -69,8 +92,14 @@ export default function Inventory() {
 
       {loading ? <div className="flex justify-center py-16"><Spinner size="lg"/></div> : (
         <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-border">
+            <SearchInput value={search} onChange={setSearch} placeholder="Search by product name, SKU, barcode, category..."/>
+          </div>
+          {filteredProducts.length === 0 ? (
+            <EmptyState icon={Package} title="No products found" description="Try a different product name, SKU, barcode, or category."/>
+          ) : (
           <Table headers={['Product','Category',{label:'Current Stock',align:'center'},{label:'Min Level',align:'center'},{label:'Stock Value',align:'right'},'Status','Actions']}>
-            {(tab === 'low-stock' ? lowStock : tab === 'out-of-stock' ? outOfStock : products).map(p => {
+            {filteredProducts.map(p => {
               const pct = Math.min(100, (p.current_stock / Math.max(1, p.min_stock * 3)) * 100);
               return (
                 <Tr key={p.id}>
@@ -99,6 +128,7 @@ export default function Inventory() {
               );
             })}
           </Table>
+          )}
         </div>
       )}
 
@@ -111,11 +141,12 @@ export default function Inventory() {
         </div>
       )}
 
-      <Modal open={showAdjust} onClose={() => !saving && setShowAdjust(false)} title="Stock Adjustment" size="md"
-        footer={<div className="flex justify-end gap-3"><Btn variant="ghost" onClick={() => setShowAdjust(false)} disabled={saving}>Cancel</Btn><Btn loading={saving} onClick={doAdjust}>Apply Adjustment</Btn></div>}>
+      <Modal open={showAdjust} onClose={closeAdjust} title="Stock Adjustment" size="md"
+        footer={<div className="flex justify-end gap-3"><Btn variant="ghost" onClick={closeAdjust} disabled={saving}>Cancel</Btn><Btn loading={saving} onClick={doAdjust}>Apply Adjustment</Btn></div>}>
         <div className="space-y-4">
           <Alert type="warning">Stock adjustments are permanently logged to the audit trail.</Alert>
-          <Select label="Product *" required options={[{value:'',label:'Select Product'},...products.map(p=>({value:p.id.toString(),label:`${p.name} (Stock: ${p.current_stock} ${p.unit})`}))]} value={adjProduct} onChange={setAdjProduct}/>
+          <SearchInput value={adjustSearch} onChange={setAdjustSearch} placeholder="Search product to adjust..."/>
+          <Select label="Product *" required options={[{value:'',label:adjustProducts.length ? 'Select Product' : 'No matching products'},...adjustProducts.map(p=>({value:p.id.toString(),label:`${p.name} (Stock: ${p.current_stock} ${p.unit})`}))]} value={adjProduct} onChange={setAdjProduct}/>
           <Select label="Adjustment Type *" required options={[{value:'add',label:'Add to Stock'},{value:'remove',label:'Remove from Stock'},{value:'set',label:'Set to Exact Quantity'}]} value={adjType} onChange={setAdjType}/>
           <Input label="Quantity *" type="number" min="0" placeholder="Enter quantity" value={adjQty} onChange={setAdjQty} required/>
           <Select label="Reason *" required options={[{value:'count',label:'Physical Count Correction'},{value:'purchase',label:'New Purchase / Received'},{value:'damage',label:'Damaged / Expired'},{value:'theft',label:'Theft / Loss'},{value:'return',label:'Customer Return'},{value:'other',label:'Other'}]} value={adjReason} onChange={setAdjReason}/>

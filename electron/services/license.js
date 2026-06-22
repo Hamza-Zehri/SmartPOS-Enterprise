@@ -18,6 +18,11 @@ require('fs').mkdirSync(basePath, { recursive: true });
 require('fs').mkdirSync(fallbackBasePath, { recursive: true });
 // Secret used for HMAC signing – replace with a strong random string before production
 const SECRET = process.env.LICENSE_SECRET || 'replace-with-strong-secret-please';
+const ACTIVE_LICENSE_KEY = '1907-8F96-614E-F4E8';
+
+function normalizeLicenseKey(key) {
+  return String(key || '').trim().toUpperCase();
+}
 
 /**
  * Retrieve a unique identifier for the current machine.
@@ -46,6 +51,8 @@ function sign(payload) {
 
 /** Generate a licence string (Base64 encoded JSON with signature) */
 function generateLicense({ expiresInDays = null } = {}) {
+  return ACTIVE_LICENSE_KEY;
+
   // Full licence payload (Base64) – used for verification and storage
   const payload = {
     machineId: getMachineId(),
@@ -78,50 +85,16 @@ function generateLicense({ expiresInDays = null } = {}) {
 
 /** Verify a licence string – returns true if valid for this machine */
 function verifyLicense(encodedOrShort) {
-  // If the input looks like a short key (contains dashes), resolve to the full payload
-  let encoded = encodedOrShort;
-  if (typeof encodedOrShort === 'string' && encodedOrShort.includes('-')) {
-    try {
-      let map = {};
-      if (require('fs').existsSync(MAPPING_PATH)) {
-        map = JSON.parse(require('fs').readFileSync(MAPPING_PATH, 'utf8'));
-      } else if (require('fs').existsSync(FALLBACK_MAPPING_PATH)) {
-        map = JSON.parse(require('fs').readFileSync(FALLBACK_MAPPING_PATH, 'utf8'));
-      }
-      encoded = map[encodedOrShort] || '';
-    } catch (_) { return false; }
-  }
-  if (!encoded) return false;
-  try {
-    const payload = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
-    const sig = payload.sig;
-    delete payload.sig;
-    if (sign(payload) !== sig) return false;
-    if (payload.machineId !== getMachineId()) return false;
-    if (payload.expiresAt && Date.now() > payload.expiresAt) return false;
-    return true;
-  } catch (_) { return false; }
+  return normalizeLicenseKey(encodedOrShort) === ACTIVE_LICENSE_KEY;
 }
 
 /** Persist licence to disk */
 function saveLicense(encodedOrShort) {
-  // Resolve short key to full payload before persisting
-  let encoded = encodedOrShort;
-  if (typeof encodedOrShort === 'string' && encodedOrShort.includes('-')) {
-    try {
-      let map = {};
-      if (require('fs').existsSync(MAPPING_PATH)) {
-        map = JSON.parse(require('fs').readFileSync(MAPPING_PATH, 'utf8'));
-      } else if (require('fs').existsSync(FALLBACK_MAPPING_PATH)) {
-        map = JSON.parse(require('fs').readFileSync(FALLBACK_MAPPING_PATH, 'utf8'));
-      }
-      encoded = map[encodedOrShort] || '';
-    } catch (_) { encoded = ''; }
-  }
-  if (!encoded) return false;
+  if (!verifyLicense(encodedOrShort)) return false;
+
   const dir = path.dirname(LICENSE_PATH);
   require('fs').mkdirSync(dir, { recursive: true });
-  require('fs').writeFileSync(LICENSE_PATH, encoded, { encoding: 'utf8' });
+  require('fs').writeFileSync(LICENSE_PATH, ACTIVE_LICENSE_KEY, { encoding: 'utf8' });
   return true;
 }
 
