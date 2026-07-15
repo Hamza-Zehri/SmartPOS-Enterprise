@@ -3,22 +3,21 @@ const os = require('os');
 let app;
 try { app = require('electron').app; } catch (_) { app = null; }
 const path = require('path');
-// Path for licence file and mapping storage (fallback to temp dir if Electron not available)
-// Duplicate declarations removed
+const fs = require('fs');
 
-// Path to store the licence file (in userData folder)
-// Determine a safe path for licence storage. If the Electron app object is unavailable (e.g., when running CLI scripts), fall back to the OS temporary directory.
 const basePath = app ? app.getPath('userData') : path.join(os.homedir(), '.smartpos');
 const fallbackBasePath = path.join(os.homedir(), '.smartpos');
 const LICENSE_PATH = path.join(basePath, 'license.dat');
 const MAPPING_PATH = path.join(basePath, 'license_map.json');
 const FALLBACK_MAPPING_PATH = path.join(fallbackBasePath, 'license_map.json');
-// Ensure the directories exist before any file writes
-require('fs').mkdirSync(basePath, { recursive: true });
-require('fs').mkdirSync(fallbackBasePath, { recursive: true });
-// Secret used for HMAC signing – replace with a strong random string before production
+const INSTALL_DATE_PATH = path.join(basePath, 'install_date.dat');
+
+fs.mkdirSync(basePath, { recursive: true });
+fs.mkdirSync(fallbackBasePath, { recursive: true });
+
 const SECRET = process.env.LICENSE_SECRET || 'replace-with-strong-secret-please';
 const ACTIVE_LICENSE_KEY = '1907-8F96-614E-F4E8';
+const TRIAL_DURATION_DAYS = 7;
 
 function normalizeLicenseKey(key) {
   return String(key || '').trim().toUpperCase();
@@ -101,8 +100,82 @@ function saveLicense(encodedOrShort) {
 /** Load licence from disk – returns string or null */
 function loadLicense() {
   try {
-    return require('fs').readFileSync(LICENSE_PATH, 'utf8');
+    return fs.readFileSync(LICENSE_PATH, 'utf8');
   } catch (_) { return null; }
+}
+
+/** Record the first-ever launch date (install date) */
+function recordInstallDate() {
+  try {
+    if (fs.existsSync(INSTALL_DATE_PATH)) return;
+    fs.writeFileSync(INSTALL_DATE_PATH, String(Date.now()), { encoding: 'utf8' });
+  } catch (_) {}
+}
+
+/** Start the trial — record install date now (even if file exists, overwrite) */
+function startTrial() {
+  try {
+    fs.writeFileSync(INSTALL_DATE_PATH, String(Date.now()), { encoding: 'utf8' });
+  } catch (_) {}
+}
+
+/** Check if trial has been started (install date file exists) */
+function isTrialStarted() {
+  return fs.existsSync(INSTALL_DATE_PATH);
+}
+
+/** Get the install date as a Date object, or null if not recorded */
+function getInstallDate() {
+  try {
+    const raw = fs.readFileSync(INSTALL_DATE_PATH, 'utf8').trim();
+    return new Date(Number(raw));
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Check if the trial period is still active (within 7 days of install) */
+function isTrialActive() {
+  const installDate = getInstallDate();
+  if (!installDate) return false;
+  const elapsed = Date.now() - installDate.getTime();
+  const maxTrial = TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
+  return elapsed < maxTrial;
+}
+
+/** Get remaining trial days (0 if expired) */
+function getTrialDaysLeft() {
+  const installDate = getInstallDate();
+  if (!installDate) return 0;
+  const elapsed = Date.now() - installDate.getTime();
+  const maxTrial = TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
+  const remaining = maxTrial - elapsed;
+  if (remaining <= 0) return 0;
+  return Math.ceil(remaining / (24 * 60 * 60 * 1000));
+}
+
+/** Check if user is fully licensed (has valid key saved) */
+function isFullyLicensed() {
+  const stored = loadLicense();
+  return stored && verifyLicense(stored);
+}
+
+/** Get complete license/trial status */
+function getLicenseStatus() {
+  if (isFullyLicensed()) {
+    return { isLicensed: true, isTrialActive: false, trialDaysLeft: 0, hasTrialStarted: false };
+  }
+  const hasTrialStarted = isTrialStarted();
+  if (!hasTrialStarted) {
+    return { isLicensed: false, isTrialActive: false, trialDaysLeft: 0, hasTrialStarted: false };
+  }
+  const daysLeft = getTrialDaysLeft();
+  return {
+    isLicensed: false,
+    isTrialActive: daysLeft > 0,
+    trialDaysLeft: daysLeft,
+    hasTrialStarted: true,
+  };
 }
 
 module.exports = {
@@ -111,5 +184,14 @@ module.exports = {
   verifyLicense,
   saveLicense,
   loadLicense,
+  recordInstallDate,
+  startTrial,
+  isTrialStarted,
+  getInstallDate,
+  isTrialActive,
+  getTrialDaysLeft,
+  isFullyLicensed,
+  getLicenseStatus,
   LICENSE_PATH,
+  TRIAL_DURATION_DAYS,
 };

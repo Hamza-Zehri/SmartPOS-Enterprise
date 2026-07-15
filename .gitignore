@@ -6,7 +6,7 @@ dist/
 dist-installer/
 out/
 release/
-
+keys.txt
 # Electron builder cache
 .electron-builder-cache/
 

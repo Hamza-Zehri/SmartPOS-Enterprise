@@ -6,7 +6,7 @@ const { closeDB, getDB } = require('./database/db');
 const { createBackup, listBackups } = require('./services/backup');
 const cron = require('node-cron');
 // License service
-const { verifyLicense, loadLicense, saveLicense } = require('./services/license');
+const { verifyLicense, loadLicense, saveLicense, getLicenseStatus, startTrial } = require('./services/license');
 const { getHotkeys, setHotkeys, registerAll, unregisterAll } = require('./services/hotkeys');
 
 let mainWindow = null;
@@ -87,13 +87,21 @@ ipcMain.handle('license:is-verified', async () => {
 });
 
 ipcMain.handle('license:activate', async (event, licenceKey) => {
-   // Trim whitespace from the input key
    const cleanKey = (licenceKey || '').trim();
    if (verifyLicense(cleanKey)) {
      saveLicense(cleanKey);
      return { success: true };
    }
    return { success: false, error: 'Invalid licence or not for this machine.' };
+});
+
+ipcMain.handle('license:trial-status', async () => {
+  return getLicenseStatus();
+});
+
+ipcMain.handle('license:start-trial', async () => {
+  startTrial();
+  return getLicenseStatus();
 });
 
 ipcMain.handle('open-file-dialog', async (event, options) => {

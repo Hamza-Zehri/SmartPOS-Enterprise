@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Building2, Printer, FileText, Globe, Shield, Database, MessageSquare, CreditCard, Check, Camera, RefreshCw, Lock } from 'lucide-react';
+import { Building2, Printer, FileText, Globe, Shield, Database, MessageSquare, CreditCard, Check, Camera, RefreshCw, Lock, Key } from 'lucide-react';
 import api from '../utils/api';
 import { Input, Select, Btn, Toggle, PageHeader, Alert, cn } from '../components/shared/UI';
 import useSettingsStore from '../store/settingsStore';
@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 
 const TABS = [
   { id:'business', label:'Business', icon:Building2 },
+  { id:'license', label:'License', icon:Key },
   { id:'printer', label:'Printer', icon:Printer },
   { id:'invoice', label:'Invoice', icon:FileText },
   { id:'appearance', label:'Appearance', icon:Globe },
@@ -27,10 +28,14 @@ export default function AppSettings() {
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const { dark, setDark } = useSettingsStore();
   const logoInputRef = useRef(null);
+  const [licenseInfo, setLicenseInfo] = useState(null);
 
   const load = async () => {
     const r = await api.get('/settings').catch(() => null);
     if (r?.data?.data) setSettings(r.data.data);
+    if (window.electronAPI?.getTrialStatus) {
+      window.electronAPI.getTrialStatus().then(setLicenseInfo).catch(() => {});
+    }
   };
   useEffect(() => { load(); }, []);
 
@@ -165,6 +170,53 @@ export default function AppSettings() {
                 <div className="col-span-2"><Input label="Address" value={settings.address||''} onChange={f('address')} placeholder="Shop No., Street, Area, City"/></div>
               </div>
               {saveBtn(['name','phone','email','ntn','strn','address','city','tax_rate'])}
+            </div>
+          )}
+
+          {activeTab === 'license' && (
+            <div className="space-y-5">
+              <h3 className="font-semibold text-foreground border-b border-border pb-3">License & Activation</h3>
+              {licenseInfo ? (
+                <div className="space-y-4">
+                  {licenseInfo.isLicensed ? (
+                    <div className="flex items-center gap-3 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl">
+                      <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
+                        <Check className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <p className="text-green-700 dark:text-green-400 font-semibold">License Activated</p>
+                        <p className="text-green-600 dark:text-green-300 text-sm">Your copy of SmartPOS Enterprise is permanently licensed.</p>
+                      </div>
+                    </div>
+                  ) : licenseInfo.isTrialActive ? (
+                    <div className="flex items-center gap-3 p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-xl">
+                      <div className="w-10 h-10 rounded-full bg-yellow-500 flex items-center justify-center flex-shrink-0">
+                        <Key className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <p className="text-yellow-700 dark:text-yellow-400 font-semibold">Trial Active</p>
+                        <p className="text-yellow-600 dark:text-yellow-300 text-sm">{licenseInfo.trialDaysLeft} day{licenseInfo.trialDaysLeft !== 1 ? 's' : ''} remaining. Enter an activation key for permanent access.</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-3 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl">
+                      <div className="w-10 h-10 rounded-full bg-red-500 flex items-center justify-center flex-shrink-0">
+                        <Key className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <p className="text-red-700 dark:text-red-400 font-semibold">Trial Expired</p>
+                        <p className="text-red-600 dark:text-red-300 text-sm">Your trial has ended. Please activate with a valid licence key.</p>
+                      </div>
+                    </div>
+                  )}
+                  <div className="text-sm text-muted-foreground space-y-1">
+                    <p>Version: 1.0.0 — Pakistan Edition</p>
+                    <p>Trial Duration: {licenseInfo.isLicensed ? 'N/A (Licensed)' : '7 Days'}</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-sm text-muted-foreground">Loading license status...</div>
+              )}
             </div>
           )}
 
