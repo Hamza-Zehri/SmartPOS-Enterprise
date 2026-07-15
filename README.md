@@ -9,6 +9,14 @@ Complete offline Point-of-Sale, Inventory, Customer, Loan & Business Management 
 - **Database**: SQLite (better-sqlite3) — upgrade path to PostgreSQL
 - **Security**: JWT Auth + bcrypt + AES-256-CBC backup encryption
 
+## Licensing & Trial
+- **First launch**: Choose "Enter Activation Key" or "Start 7-Day Free Trial"
+- **Trial**: Full unrestricted access for 7 days with a banner showing days remaining
+- **After trial**: App blocks on activation screen — must enter a valid key to continue
+- **Activation key**: `1907-8F96-614E-F4E8` — enters key directly activates permanently, skipping trial
+- **Settings > License**: Shows current status (Activated / Trial Active / Trial Expired)
+- Trial date stored in `install_date.dat` in userData folder
+
 ## Features
 - 🏪 POS Billing with barcode scanner support
 - 📦 Products, Categories, Inventory management
@@ -40,9 +48,10 @@ Complete offline Point-of-Sale, Inventory, Customer, Loan & Business Management 
 1. Extract the SmartPOS folder
 2. Double-click `install.bat` — installs dependencies & builds installer
 3. Run the generated `.exe` from `dist-installer/` folder
-4. On first launch, complete the Setup Wizard
-5. Login with admin / admin123
-6. Go to Settings → Business to update your info
+4. On first launch, choose to activate or start 7-day trial
+5. Complete the Setup Wizard
+6. Login with admin / admin123
+7. Go to Settings → Business to update your info
 
 ### Quick Start (Development)
 ```bash
@@ -90,4 +99,5 @@ Backups are AES-256-CBC encrypted `.shopbackup` files.
 | Employees | 5 roles, permissions matrix |
 | Audit Logs | Full activity trail |
 | Backup | Encrypted .shopbackup, schedule |
+| License | Activation key / 7-day trial status |
 | Settings | Business, printer, security, payments |
